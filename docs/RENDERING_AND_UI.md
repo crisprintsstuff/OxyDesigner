@@ -1,0 +1,120 @@
+# Rendering and User Interface
+
+## 1. Application layout
+
+The default workspace has two primary views, plus docked panels (`egui_dock`).
+The layout is our own design. It does not copy any existing product's layout,
+iconography or wording.
+
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│ Menu bar  │ Mode switch: Design / Animate / Render │ Sim ▶ ❚❚ ⟲ │ Size ▾ │
+├───────────┬───────────────────────────────┬───────────────────────────┤
+│ Library   │                               │                           │
+│ (garments,│        3D Viewport            │       2D Pattern Canvas   │
+│ fabrics,  │   (avatar, garment, gizmos)   │  (pieces, seams, notches) │
+│ avatars,  │                               │                           │
+│ trims)    │  3D toolbar (floating)        │  2D toolbar (floating)    │
+├───────────┴───────────────────────────────┴───────────────────────────┤
+│ Inspector (context properties) │ Object browser (pieces/fabrics/seams)│
+│ Timeline (Animate mode)                                               │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+## 2. Tools
+
+Tools implement a shared trait and are registered per view:
+
+```rust
+pub trait Tool {
+    fn id(&self) -> ToolId;
+    fn on_activate(&mut self, ctx: &mut ToolCtx) {}
+    fn on_input(&mut self, ctx: &mut ToolCtx, ev: &InputEvent) -> ToolResult; // may emit Commands
+    fn draw_overlay(&self, ctx: &ToolCtx, painter: &mut OverlayPainter) {}
+    fn status_hint(&self) -> &str { "" }
+}
+```
+
+### 2D tools
+Select/Transform (pieces, points, edges), Polygon, Rectangle, Ellipse, Add
+Point/Split, Curve Point, Bend Edge, Internal Line, Internal Shape, Dart,
+Pleat, Notch, Seam Allowance, Grainline, Segment Sew, Free Sew, Edit Seam,
+Measure, Ruler/Guides, Trace (from 3D), Grade.
+
+### 3D tools
+Select/Move (drag particles while simulating), Pin (box/brush), Tack,
+Arrange (anchor placement), Fold (rotate around a fold line), Freeze toggle,
+Measure (circumference/length on garment/avatar), Button/Buttonhole, Zipper,
+Topstitch, Texture transform, Trace patch, Pressure brush.
+
+### Shortcuts
+A default keymap with our own bindings, fully remappable via
+`preferences.toml`.
+
+## 3. Renderer (`oxy-render`)
+
+### 3.1 Architecture
+- `wgpu` device shared by egui and our views. Each view renders into its own
+  offscreen texture, which egui displays as an image (picking uses the same
+  textures with ID buffers).
+- A render graph-lite: an ordered list of passes with explicit resource
+  declarations (no general graph in v1).
+
+### 3.2 3D viewport passes
+1. Shadow map (cascaded for the key light, 2–3 cascades)
+2. Depth pre-pass + object/particle ID buffer (picking)
+3. Opaque PBR forward pass. The fabric BRDF uses GGX + a sheen lobe
+   (Charlie/Estevez-Kulla style) + optional subsurface wrap. Double-sided
+   with separate front/back materials.
+4. Transparent pass (sheer fabrics, sorted per piece)
+5. SSAO (GTAO-lite)
+6. Overlays: seams, notches, pins, gizmos, strain map, contacts, wireframe
+7. Tonemapping (ACES-fitted / AgX), MSAA 4× or TAA, sRGB output
+
+Garment geometry: positions/normals updated per frame from the sim triple
+buffer (or directly from the GPU solver buffer in Phase 6). Normals are
+recomputed on the GPU (compute pass).
+
+Thickness rendering: optional extrusion along normals in a geometry
+compute pass, with seam-edge closing.
+
+Topstitch rendering: instanced stitch quads along polylines with a small
+alpha-tested texture plus normal map; the pattern repeat is set in mm.
+
+### 3.3 2D pattern canvas
+- Pieces tessellated with `lyon` (fill + stroke) into cached vertex buffers per
+  piece revision.
+- Pan/zoom in mm space, with a grid that adapts to zoom.
+- Overlays: seams colour-coded with paired lines, notches, grain arrows, seam
+  allowance, measurements, snapping indicators.
+- Optional fabric texture fill on pieces (same UVs as in 3D).
+
+### 3.4 Offline renderer (Phase 7)
+An optional progressive path tracer (`wgpu` compute, BVH over scene, same
+material model plus importance-sampled environment lighting). It produces
+stills for look-dev. It is a cargo feature, off in minimal builds.
+
+## 4. Undo/redo and history
+- `History` keeps a linear stack of `Box<dyn Command>`. Drags coalesce
+  through `Command::merge`.
+- Simulation results are not part of undo history. Undo restores pattern state;
+  the sim state is remapped. A separate "3D state snapshot" lets users store
+  and restore drape states explicitly.
+- A history panel shows command labels and allows jumping to a point.
+
+## 5. Preferences and theming
+`preferences.toml` (units, keymap, theme, autosave interval, sim defaults,
+GPU selection). Light/dark themes with our own colour palette.
+
+## 6. Accessibility and i18n
+- All UI strings go through `fluent` message IDs from day one.
+- Scalable UI (egui pixels-per-point), high-contrast theme, keyboard
+  navigation for panels.
+
+## 7. Performance budgets (interactive)
+| Item | Budget |
+|------|--------|
+| UI + overlay frame | < 4 ms |
+| 3D render (1080p, 100k tri garment + avatar) | < 8 ms on mid-range GPU |
+| 2D canvas (200 pieces) | < 2 ms |
+| Re-mesh one piece after edit | < 20 ms |

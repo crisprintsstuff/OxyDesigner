@@ -1,0 +1,15 @@
+# Architecture Decision Records
+
+Each ADR records one significant decision. Format: Context → Decision →
+Consequences. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-language-and-license.md) | Rust as the implementation language; licence | Proposed |
+| [0002](0002-gpu-and-ui-stack.md) | wgpu + winit + egui for rendering and UI | Proposed |
+| [0003](0003-xpbd-cloth-solver.md) | XPBD with substepping as the primary cloth solver | Proposed |
+| [0004](0004-native-project-format.md) | ZIP + JSON + binary blobs as the native project format | Proposed |
+| [0005](0005-document-command-model.md) | Command-based document model with immutable snapshots | Proposed |
+| [0006](0006-pattern-as-source-of-truth.md) | 2D pattern is authoritative; sim meshes are derived | Proposed |
+
+New ADRs: copy `template.md`, take the next number, and open a PR.
