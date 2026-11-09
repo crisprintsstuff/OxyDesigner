@@ -40,17 +40,26 @@ Conventions for every WP:
 - **AC:** property tests for arc-length inversion (`|len(t_at_length(s)) - s| < 1e-9`).
 
 ### P0.3 Renderer bootstrap (2.5 ew)
-- [ ] `oxy-render`: device/surface setup, offscreen view targets, depth,
-      MSAA, basic PBR shader (single directional light + IBL placeholder)
-- [ ] Mesh upload API (`GpuMesh`), orbit/pan/zoom camera, ground grid,
-      wireframe overlay
-- [ ] 2D canvas skeleton: pan/zoom, grid, `lyon` path rendering
+- [x] `oxy-render`: offscreen view targets (MSAA 4×, depth, resolve,
+      pixel read-back), lit shader (key light + hemispheric ambient,
+      two-sided)
+- [ ] PBR shading and IBL (moved to P4.1/P4.2)
+- [x] Mesh upload API, orbit/pan/zoom camera with framing, ground grid
+- [ ] Wireframe overlay
+- [x] 2D canvas skeleton: pan/zoom at cursor, adaptive procedural grid,
+      `lyon` fill/stroke rendering with constant on-screen stroke width
+- [x] Headless GPU tests (software Vulkan in CI on Linux)
 - **AC:** 1M-triangle mesh orbits at 60 fps on mid-range hardware.
 
 ### P0.4 App shell (2 ew)
-- [ ] `oxy-app`: winit + egui + egui_dock; 2D and 3D panes; menu bar;
-      preferences file; logging with `tracing`; `tracy` feature
-- [ ] OBJ/glTF import (static) via `oxy-io` and display
+- [x] `oxy-app`: eframe (winit + egui + wgpu); side-by-side 3D and 2D
+      panes with a resizable split; menu bar; status bar; `tracing` logs
+- [ ] Docking with `egui_dock` (waiting for an egui 0.37-compatible release)
+- [ ] Preferences file; `tracy` feature
+- [ ] Re-enable eframe's `accesskit` (screen readers) once its Linux D-Bus
+      dependencies clear `cargo deny` advisories
+- [x] OBJ/glTF/GLB import (static) via `oxy-io` and display, from the menu,
+      drag and drop, or a command-line path; centimetre assets auto-scaled
 - **AC:** M0 demo (see ROADMAP).
 
 ### P0.5 Governance docs (1 ew)

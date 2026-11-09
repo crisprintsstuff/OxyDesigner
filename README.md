@@ -5,9 +5,9 @@ simulation application. You draft 2D sewing patterns, sew them together, drape
 them on a 3D avatar with a physically based cloth solver, then render, animate
 and export the result.
 
-> **Status:** Pre-alpha, Phase 0 (foundations). The Cargo workspace, CI and
-> `oxy-math` are in place; the other crates are placeholders. See
-> [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status:** Pre-alpha, Phase 0 (foundations). The app opens a window with a
+> 3D viewport and a 2D pattern canvas and can import OBJ/glTF meshes. There is
+> no pattern editing or simulation yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
 > affiliated with, endorsed by, or derived from the source code, binaries,
@@ -108,8 +108,17 @@ OxyDesigner/
 rustup toolchain install stable
 cargo xtask ci            # fmt + clippy + tests, same as CI
 cargo test --workspace
-cargo run -p oxy-app      # placeholder until the app shell lands (P0.4)
+cargo run -p oxy-app --release              # open the app
+cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 ```
+
+In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
+pans, scroll zooms, `F` frames everything. **2D canvas** — drag pans, scroll
+zooms at the cursor, `F` frames. Import meshes with *File → Import mesh…* or by
+dropping a file on the window.
+
+On Linux the app needs the usual desktop libraries at runtime (X11 or
+Wayland, `libxkbcommon`, and a Vulkan driver).
 
 ## License
 

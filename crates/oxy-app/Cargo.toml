@@ -13,3 +13,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-math.workspace = true
+oxy-mesh.workspace = true
+oxy-io.workspace = true
+oxy-render.workspace = true
+eframe.workspace = true
+egui-wgpu.workspace = true
+rfd.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true

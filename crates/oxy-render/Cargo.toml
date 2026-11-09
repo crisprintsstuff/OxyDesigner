@@ -13,3 +13,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-math.workspace = true
+oxy-mesh.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+lyon_tessellation.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+approx.workspace = true

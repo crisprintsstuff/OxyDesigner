@@ -32,6 +32,17 @@ robust = "1.1"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+wgpu = "30"
+lyon_tessellation = "1"
+tobj = "4"
+gltf = { version = "1", default-features = false, features = ["import", "utils", "names"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+egui-wgpu = "0.37"
+rfd = "0.18"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 approx = "0.5"
 proptest = "1"
 

@@ -13,3 +13,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-math.workspace = true
+oxy-mesh.workspace = true
+tobj.workspace = true
+gltf.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

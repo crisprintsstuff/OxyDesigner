@@ -1,4 +1,10 @@
-//! Pattern triangulation (constrained Delaunay), half-edge meshes, UVs and state remapping.
+//! Mesh data structures and generation.
 //!
-//! Planned in P1.6 / P2.9 of `docs/IMPLEMENTATION_PLAN.md`. This crate is a placeholder
-//! so the workspace layout and dependency graph exist from day one.
+//! Today this crate provides [`TriMesh`], the plain indexed triangle mesh that
+//! importers produce and the renderer consumes, plus a few [`primitives`].
+//! Pattern triangulation (P1.6) and state remapping (P2.9) land here later.
+
+pub mod primitives;
+mod trimesh;
+
+pub use trimesh::{MeshError, TriMesh};

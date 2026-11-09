@@ -26,6 +26,12 @@ allow = [
   "CC0-1.0",
 ]
 
+# Font licences, allowed only for the crate that bundles egui's default UI
+# fonts. OFL-1.1 and the Ubuntu Font Licence are permissive for embedding.
+exceptions = [
+  { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
+
 [licenses.private]
 ignore = true
 

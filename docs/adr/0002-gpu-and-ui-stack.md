@@ -23,3 +23,14 @@ canvas, and a dense tool-heavy UI.
 ## Consequences
 - Immediate-mode UI needs care for large lists (virtualised tables).
 - A web build (WebGPU) stays possible post-1.0.
+
+## Implementation notes (Phase 0)
+- The app uses `eframe` (egui's framework on winit + egui-wgpu) rather than
+  wiring winit and egui-wgpu by hand. It gives us the same stack with less
+  glue. Views are offscreen `wgpu` textures registered with egui-wgpu.
+- `egui_dock` 0.21 still targets egui 0.36, so the first app shell uses egui's
+  resizable panels. Docking returns when a compatible release exists.
+- eframe's `accesskit` feature (screen-reader support) is off for now: on
+  Linux it pulls in D-Bus crates that currently fail `cargo deny` (two
+  `quick-xml` advisories, unmaintained `zvariant`/`zbus_names`). Re-enabling
+  it is tracked in the implementation plan.

@@ -32,8 +32,17 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # Mesa's software Vulkan driver (lavapipe) lets the headless GPU tests in
+      # oxy-render draw real frames on Linux runners, which have no GPU.
+      - name: Install software Vulkan driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - name: cargo test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then export OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan; fi
+          cargo test --workspace
 
   deny:
     runs-on: ubuntu-latest
