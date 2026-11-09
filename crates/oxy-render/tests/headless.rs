@@ -1,0 +1,123 @@
+//! Headless GPU tests: render real frames offscreen and inspect pixels.
+//!
+//! They need a wgpu adapter. A software one (Mesa lavapipe, SwiftShader,
+//! WARP) is enough. Without any adapter the tests print a notice and pass, so
+//! machines without GPU drivers can still run `cargo test`. Set
+//! `OXY_REQUIRE_GPU=1` to make a missing adapter a failure (used in CI).
+
+use oxy_math::{DVec2, Vec3};
+use oxy_mesh::primitives;
+use oxy_render::{Camera2d, Canvas2d, OrbitCamera, Shape2d, ViewTarget, Viewport3d, wgpu};
+
+fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::LowPower,
+        ..Default::default()
+    }));
+    let adapter = match adapter {
+        Ok(a) => a,
+        Err(e) => {
+            assert!(
+                std::env::var_os("OXY_REQUIRE_GPU").is_none(),
+                "no wgpu adapter: {e}"
+            );
+            eprintln!("skipping GPU test: no wgpu adapter ({e})");
+            return None;
+        }
+    };
+    eprintln!("adapter: {:?}", adapter.get_info().name);
+    Some(
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("request device"),
+    )
+}
+
+fn pixel(px: &[[u8; 4]], w: u32, x: u32, y: u32) -> [u8; 4] {
+    px[(y * w + x) as usize]
+}
+
+fn differs(a: [u8; 4], b: [u8; 4]) -> bool {
+    a.iter().zip(b).any(|(x, y)| x.abs_diff(y) > 8)
+}
+
+#[test]
+fn viewport_renders_mesh_in_centre_and_background_in_corner() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (w, h) = (128, 96);
+    let target = ViewTarget::new(&device, w, h);
+    let mut viewport = Viewport3d::new(&device);
+    viewport.show_grid = false;
+    viewport.add_mesh(
+        &device,
+        &primitives::uv_sphere(0.5, 32, 16),
+        [0.8, 0.3, 0.2, 1.0],
+    );
+    let mut camera = OrbitCamera::default();
+    camera.frame(viewport.bounds());
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    viewport.render(&queue, &mut encoder, &target, &camera);
+    queue.submit([encoder.finish()]);
+    let px = target.read_pixels(&device, &queue);
+
+    let corner = pixel(&px, w, 1, 1);
+    let centre = pixel(&px, w, w / 2, h / 2);
+    assert!(
+        differs(corner, centre),
+        "corner {corner:?} centre {centre:?}"
+    );
+    // The sphere is reddish.
+    assert!(centre[0] > centre[1] && centre[0] > centre[2], "{centre:?}");
+}
+
+#[test]
+fn canvas_renders_filled_shape() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (w, h) = (100, 100);
+    let target = ViewTarget::new(&device, w, h);
+    let mut canvas = Canvas2d::new(&device);
+    canvas.set_shapes(vec![Shape2d {
+        outline: vec![
+            DVec2::new(-0.2, -0.2),
+            DVec2::new(0.2, -0.2),
+            DVec2::new(0.2, 0.2),
+            DVec2::new(-0.2, 0.2),
+        ],
+        fill: [0.1, 0.6, 0.9, 1.0],
+        stroke: [1.0, 1.0, 1.0, 1.0],
+        stroke_px: 2.0,
+    }]);
+    // 1 m spans 100 px, so the 0.4 m square covers the central 40 px.
+    let camera = Camera2d {
+        center: DVec2::ZERO,
+        pixels_per_metre: 100.0,
+    };
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    canvas.render(&device, &queue, &mut encoder, &target, &camera);
+    queue.submit([encoder.finish()]);
+    let px = target.read_pixels(&device, &queue);
+
+    let inside = pixel(&px, w, 55, 45);
+    let outside = pixel(&px, w, 5, 5);
+    assert!(inside[2] > 150 && inside[0] < 120, "inside {inside:?}");
+    assert!(differs(inside, outside));
+}
+
+#[test]
+fn resize_reports_change() {
+    let Some((device, _queue)) = device() else {
+        return;
+    };
+    let mut target = ViewTarget::new(&device, 10, 10);
+    assert!(!target.resize(&device, 10, 10));
+    assert!(target.resize(&device, 20, 10));
+    assert_eq!(target.size(), (20, 10));
+    let _ = Vec3::ZERO;
+}

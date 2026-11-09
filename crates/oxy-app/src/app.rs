@@ -1,0 +1,332 @@
+//! Application state and UI layout.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui;
+use oxy_math::{DVec2, Vec3};
+use oxy_mesh::{TriMesh, primitives};
+use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Viewport3d};
+
+use crate::{sample, view_pane::ViewPane};
+
+/// Linear-space colour for imported or placeholder avatars.
+const AVATAR_COLOR: [f32; 4] = [0.62, 0.58, 0.55, 1.0];
+
+/// GPU-side state, available once eframe has created the wgpu device.
+struct Gpu {
+    viewport: Viewport3d,
+    canvas: Canvas2d,
+    pane3d: ViewPane,
+    pane2d: ViewPane,
+}
+
+struct LoadedModel {
+    name: String,
+    handle: MeshHandle,
+    vertices: usize,
+    triangles: usize,
+}
+
+pub struct OxyApp {
+    gpu: Gpu,
+    camera3d: OrbitCamera,
+    camera2d: Camera2d,
+    model: Option<LoadedModel>,
+    /// Frame the 2D canvas on its first layout (its size is unknown before).
+    frame_canvas_pending: bool,
+    status: String,
+    show_about: bool,
+}
+
+impl OxyApp {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        initial_mesh: Option<PathBuf>,
+    ) -> anyhow::Result<Self> {
+        let rs = cc
+            .wgpu_render_state
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("the wgpu renderer is not available"))?;
+        let info = rs.adapter.get_info();
+        tracing::info!(adapter = %info.name, backend = ?info.backend, "GPU initialised");
+
+        let mut canvas = Canvas2d::new(&rs.device);
+        canvas.set_shapes(sample::sample_pattern());
+        let mut app = Self {
+            gpu: Gpu {
+                viewport: Viewport3d::new(&rs.device),
+                canvas,
+                pane3d: ViewPane::new(rs),
+                pane2d: ViewPane::new(rs),
+            },
+            camera3d: OrbitCamera::default(),
+            camera2d: Camera2d::default(),
+            model: None,
+            frame_canvas_pending: true,
+            status: format!("GPU: {} ({:?})", info.name, info.backend),
+            show_about: false,
+        };
+        app.set_model(
+            rs,
+            "Placeholder figure".into(),
+            &primitives::placeholder_figure(),
+        );
+        if let Some(path) = initial_mesh {
+            app.load_mesh(rs, &path);
+        }
+        Ok(app)
+    }
+
+    fn set_model(&mut self, rs: &egui_wgpu::RenderState, name: String, mesh: &TriMesh) {
+        if let Some(old) = self.model.take() {
+            self.gpu.viewport.remove_mesh(old.handle);
+        }
+        let handle = self.gpu.viewport.add_mesh(&rs.device, mesh, AVATAR_COLOR);
+        self.model = Some(LoadedModel {
+            name,
+            handle,
+            vertices: mesh.vertex_count(),
+            triangles: mesh.triangle_count(),
+        });
+        self.camera3d.frame(self.gpu.viewport.bounds());
+    }
+
+    fn load_mesh(&mut self, rs: &egui_wgpu::RenderState, path: &Path) {
+        match oxy_io::import_mesh(path) {
+            Ok(mut mesh) => {
+                // Many assets are authored in centimetres; a body taller than
+                // 10 m is almost certainly not in metres.
+                if mesh.bounds().size().max_element() > 10.0 {
+                    mesh.scale_translate(0.01, Vec3::ZERO);
+                    tracing::info!("scaled {} from centimetres to metres", path.display());
+                }
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                self.status = format!("Loaded {name}");
+                self.set_model(rs, name, &mesh);
+            }
+            Err(e) => {
+                tracing::error!("failed to import {}: {e}", path.display());
+                self.status = format!("Import failed: {e}");
+            }
+        }
+    }
+
+    fn open_dialog(&mut self, rs: &egui_wgpu::RenderState) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Import mesh")
+            .add_filter("Meshes (OBJ, glTF)", oxy_io::MESH_EXTENSIONS)
+            .pick_file();
+        if let Some(path) = picked {
+            self.load_mesh(rs, &path);
+        }
+    }
+
+    fn frame_canvas(&mut self) {
+        let (w, h) = self.gpu.pane2d.target().size();
+        let shapes = self.gpu.canvas.shapes();
+        let pts = shapes.iter().flat_map(|s| s.outline.iter().copied());
+        let b = oxy_math::Aabb2::from_points(pts);
+        if !b.is_empty() {
+            self.camera2d
+                .frame(b.min, b.max, DVec2::new(f64::from(w), f64::from(h)), 40.0);
+        }
+    }
+
+    fn menu_bar(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("Import mesh…").clicked() {
+                    ui.close();
+                    self.open_dialog(rs);
+                }
+                if ui.button("Reset scene").clicked() {
+                    ui.close();
+                    self.set_model(
+                        rs,
+                        "Placeholder figure".into(),
+                        &primitives::placeholder_figure(),
+                    );
+                    self.status = "Scene reset".into();
+                }
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("View", |ui| {
+                if ui.button("Frame all (F)").clicked() {
+                    ui.close();
+                    self.camera3d.frame(self.gpu.viewport.bounds());
+                    self.frame_canvas();
+                }
+                ui.checkbox(&mut self.gpu.viewport.show_grid, "Ground grid");
+            });
+            ui.menu_button("Help", |ui| {
+                if ui.button("About OxyDesigner").clicked() {
+                    ui.close();
+                    self.show_about = true;
+                }
+            });
+        });
+    }
+
+    fn status_bar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if let Some(m) = &self.model {
+                ui.label(format!(
+                    "{} — {} vertices, {} triangles",
+                    m.name, m.vertices, m.triangles
+                ));
+                ui.separator();
+            }
+            ui.label(&self.status);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let dt = ui.input(|i| i.stable_dt).max(1e-4);
+                ui.label(format!("{:.0} fps", 1.0 / dt));
+            });
+        });
+    }
+
+    fn viewport_3d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let ppp = ui.ctx().pixels_per_point();
+
+        // Navigation: left-drag orbit, right/middle or Shift+left drag pan, scroll zoom.
+        let shift = ui.input(|i| i.modifiers.shift);
+        let delta = response.drag_delta() * ppp;
+        let panning = response.dragged_by(egui::PointerButton::Secondary)
+            || response.dragged_by(egui::PointerButton::Middle)
+            || (shift && response.dragged_by(egui::PointerButton::Primary));
+        if panning {
+            self.camera3d.pan(delta.x, delta.y, rect.height() * ppp);
+        } else if response.dragged_by(egui::PointerButton::Primary) {
+            self.camera3d.orbit(-delta.x * 0.008, delta.y * 0.008);
+        }
+        if response.hovered() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                self.camera3d.zoom((-scroll * 0.002).exp());
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+                self.camera3d.frame(self.gpu.viewport.bounds());
+            }
+        }
+
+        self.gpu.pane3d.fit(rs, rect, ppp);
+        let mut encoder = rs.device.create_command_encoder(&Default::default());
+        self.gpu.viewport.render(
+            &rs.queue,
+            &mut encoder,
+            self.gpu.pane3d.target(),
+            &self.camera3d,
+        );
+        rs.queue.submit([encoder.finish()]);
+        self.gpu.pane3d.paint(ui, rect);
+        overlay_label(ui, rect, "3D");
+    }
+
+    fn canvas_2d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let ppp = ui.ctx().pixels_per_point();
+        self.gpu.pane2d.fit(rs, rect, ppp);
+        if self.frame_canvas_pending && rect.width() > 1.0 {
+            self.frame_canvas();
+            self.frame_canvas_pending = false;
+        }
+
+        // Navigation: any drag pans (no editing tools yet), scroll zooms at the cursor.
+        let d = response.drag_delta() * ppp;
+        if d != egui::Vec2::ZERO {
+            self.camera2d
+                .pan(DVec2::new(f64::from(d.x), f64::from(d.y)));
+        }
+        if let Some(pos) = response.hover_pos() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                let local = (pos - rect.min) * ppp;
+                let (w, h) = self.gpu.pane2d.target().size();
+                self.camera2d.zoom_at(
+                    f64::from((scroll * 0.002).exp()),
+                    DVec2::new(f64::from(local.x), f64::from(local.y)),
+                    DVec2::new(f64::from(w), f64::from(h)),
+                );
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+                self.frame_canvas();
+            }
+        }
+
+        let mut encoder = rs.device.create_command_encoder(&Default::default());
+        self.gpu.canvas.render(
+            &rs.device,
+            &rs.queue,
+            &mut encoder,
+            self.gpu.pane2d.target(),
+            &self.camera2d,
+        );
+        rs.queue.submit([encoder.finish()]);
+        self.gpu.pane2d.paint(ui, rect);
+        overlay_label(ui, rect, "2D pattern");
+    }
+}
+
+fn overlay_label(ui: &egui::Ui, rect: egui::Rect, text: &str) {
+    ui.painter().text(
+        rect.left_top() + egui::vec2(8.0, 6.0),
+        egui::Align2::LEFT_TOP,
+        text,
+        egui::FontId::proportional(13.0),
+        egui::Color32::from_gray(170),
+    );
+}
+
+impl eframe::App for OxyApp {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let Some(rs) = frame.wgpu_render_state().cloned() else {
+            return;
+        };
+
+        let dropped: Vec<PathBuf> = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if let Some(path) = dropped.last() {
+            self.load_mesh(&rs, path);
+        }
+
+        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &rs));
+        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        egui::Panel::right("canvas2d")
+            .resizable(true)
+            .default_size(ui.available_width() * 0.45)
+            .size_range(200.0..=f32::INFINITY)
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| self.canvas_2d(ui, &rs));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| self.viewport_3d(ui, &rs));
+
+        if self.show_about {
+            egui::Window::new("About OxyDesigner")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut self.show_about)
+                .show(ui.ctx(), |ui| {
+                    ui.label(format!("OxyDesigner {}", env!("CARGO_PKG_VERSION")));
+                    ui.label("Open, clean-room 3D garment design in Rust.");
+                    ui.label("Licensed under MIT OR Apache-2.0.");
+                });
+        }
+
+        // Views are re-rendered every frame; keep animating while the user interacts.
+        ui.ctx().request_repaint();
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "oxy-render"
+description = "wgpu renderer for the 3D viewport and 2D pattern canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+oxy-math.workspace = true
+oxy-mesh.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+lyon_tessellation.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+approx.workspace = true
