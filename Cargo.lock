@@ -1902,9 +1902,11 @@ dependencies = [
  "anyhow",
  "eframe",
  "egui-wgpu",
+ "oxy-doc",
  "oxy-io",
  "oxy-math",
  "oxy-mesh",
+ "oxy-pattern",
  "oxy-render",
  "rfd",
  "tracing",
@@ -1926,6 +1928,12 @@ version = "0.0.1"
 [[package]]
 name = "oxy-doc"
 version = "0.0.1"
+dependencies = [
+ "oxy-math",
+ "oxy-pattern",
+ "proptest",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "oxy-io"
@@ -1966,6 +1974,14 @@ dependencies = [
 [[package]]
 name = "oxy-pattern"
 version = "0.0.1"
+dependencies = [
+ "approx",
+ "oxy-math",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "oxy-render"

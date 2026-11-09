@@ -1,0 +1,249 @@
+#![allow(clippy::unwrap_used)] // test helpers may unwrap
+
+use oxy_doc::{Command, DocEvent, Document, PatternCommand as C, SelItem};
+use oxy_math::{Curve2, DVec2, Transform2};
+use oxy_pattern::{LineKind, Pattern, SeamSegment};
+use proptest::prelude::*;
+
+fn v(x: f64, y: f64) -> DVec2 {
+    DVec2::new(x, y)
+}
+
+fn rect(name: &str, at: DVec2) -> C {
+    C::CreateRectangle {
+        name: name.into(),
+        size: v(0.5, 0.4),
+        transform: Transform2::from_translation(at),
+    }
+}
+
+#[test]
+fn undo_redo_and_labels() {
+    let mut doc = Document::default();
+    doc.execute(&rect("front", v(0.0, 0.0))).unwrap();
+    let p = doc.pattern().pieces().next().unwrap().0;
+    doc.execute(&C::RenamePiece(p, "back".into())).unwrap();
+    assert_eq!(doc.history().undo_label(), Some("Rename piece"));
+
+    doc.undo().unwrap();
+    assert_eq!(doc.pattern().piece(p).unwrap().name, "front");
+    assert_eq!(doc.history().redo_label(), Some("Rename piece"));
+    doc.redo().unwrap();
+    assert_eq!(doc.pattern().piece(p).unwrap().name, "back");
+
+    doc.undo();
+    doc.undo();
+    assert_eq!(doc.pattern().piece_count(), 0);
+    assert!(doc.undo().is_none());
+    doc.redo();
+    assert_eq!(doc.pattern().piece_count(), 1);
+    // The redone piece keeps its original ID.
+    assert!(doc.pattern().piece(p).is_some());
+}
+
+#[test]
+fn new_command_discards_redo_branch() {
+    let mut doc = Document::default();
+    doc.execute(&rect("a", v(0.0, 0.0))).unwrap();
+    doc.undo();
+    doc.execute(&rect("b", v(1.0, 0.0))).unwrap();
+    assert!(!doc.history().can_redo());
+    assert_eq!(doc.history().labels().0.len(), 1);
+}
+
+#[test]
+fn drag_steps_merge_until_interaction_ends() {
+    let mut doc = Document::default();
+    doc.execute(&rect("a", v(0.0, 0.0))).unwrap();
+    let p = doc.pattern().pieces().next().unwrap().0;
+    for _ in 0..10 {
+        doc.execute(&C::TranslatePieces(vec![p], v(0.01, 0.0)))
+            .unwrap();
+    }
+    doc.end_interaction();
+    doc.execute(&C::TranslatePieces(vec![p], v(0.0, 0.5)))
+        .unwrap();
+    assert_eq!(doc.history().labels().0.len(), 3);
+
+    doc.undo(); // the separate second drag
+    let t = doc.pattern().piece(p).unwrap().transform.translation;
+    assert!((t - v(0.1, 0.0)).length() < 1e-12, "{t}");
+    doc.undo(); // all ten merged steps at once
+    assert_eq!(
+        doc.pattern().piece(p).unwrap().transform.translation,
+        DVec2::ZERO
+    );
+}
+
+#[test]
+fn failed_and_empty_commands_are_not_recorded() {
+    let mut doc = Document::default();
+    doc.execute(&rect("a", v(0.0, 0.0))).unwrap();
+    let p = doc.pattern().pieces().next().unwrap().0;
+    let before = doc.pattern().clone();
+    let bad = C::CreatePolygon {
+        name: "x".into(),
+        points: vec![v(0.0, 0.0)],
+        transform: Transform2::IDENTITY,
+    };
+    assert!(doc.execute(&bad).is_err());
+    assert!(doc.execute(&C::SetParticleDistance(p, -1.0)).is_err());
+    let unchanged = doc.execute(&C::RenamePiece(p, "a".into())).unwrap();
+    assert!(unchanged.is_empty());
+    assert_eq!(doc.pattern(), &before);
+    assert_eq!(doc.history().labels().0.len(), 1);
+}
+
+#[test]
+fn selection_is_pruned_after_undo_and_events_are_emitted() {
+    let mut doc = Document::default();
+    doc.execute(&rect("a", v(0.0, 0.0))).unwrap();
+    let p = doc.pattern().pieces().next().unwrap().0;
+    doc.select([SelItem::Piece(p)]);
+    doc.drain_events();
+    doc.undo();
+    assert!(doc.selection.is_empty());
+    let events = doc.drain_events();
+    assert!(matches!(&events[0], DocEvent::PatternChanged(c) if c.pieces.contains(&p)));
+    assert_eq!(events[1], DocEvent::SelectionChanged);
+}
+
+// ---- Property test: arbitrary edit sequences undo and redo exactly. ----
+
+/// An edit described by indices, resolved against the document at run time
+/// so that generated sequences always refer to existing entities.
+#[derive(Clone, Debug)]
+enum Op {
+    Rect(f64, f64, f64, f64),
+    Ellipse(f64, f64),
+    Delete(usize),
+    Translate(usize, f64, f64),
+    MoveVertex(usize, f64, f64),
+    Split(usize, f64),
+    Notch(usize, f64),
+    Grain(usize, f64),
+    Line(usize),
+    Sew(usize, usize),
+    Undo,
+    Redo,
+    EndInteraction,
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    let c = -1.0..1.0f64;
+    prop_oneof![
+        (0.05..1.0f64, 0.05..1.0f64, c.clone(), c.clone())
+            .prop_map(|(w, h, x, y)| Op::Rect(w, h, x, y)),
+        (0.05..0.5f64, 0.05..0.5f64).prop_map(|(a, b)| Op::Ellipse(a, b)),
+        any::<usize>().prop_map(Op::Delete),
+        (any::<usize>(), c.clone(), c.clone()).prop_map(|(i, x, y)| Op::Translate(i, x, y)),
+        (any::<usize>(), -0.05..0.05f64, -0.05..0.05f64)
+            .prop_map(|(i, x, y)| Op::MoveVertex(i, x, y)),
+        (any::<usize>(), 0.05..0.95f64).prop_map(|(i, u)| Op::Split(i, u)),
+        (any::<usize>(), 0.0..1.0f64).prop_map(|(i, u)| Op::Notch(i, u)),
+        (any::<usize>(), c.clone()).prop_map(|(i, a)| Op::Grain(i, a)),
+        any::<usize>().prop_map(Op::Line),
+        (any::<usize>(), any::<usize>()).prop_map(|(a, b)| Op::Sew(a, b)),
+        Just(Op::Undo),
+        Just(Op::Redo),
+        Just(Op::EndInteraction),
+    ]
+}
+
+fn pick<T: Copy>(items: &[T], i: usize) -> Option<T> {
+    (!items.is_empty()).then(|| items[i % items.len()])
+}
+
+fn resolve(p: &Pattern, op: &Op) -> Option<C> {
+    let pieces: Vec<_> = p.pieces().map(|(id, _)| id).collect();
+    let edges: Vec<_> = p.edges().map(|(id, _)| id).collect();
+    let verts: Vec<_> = p.vertices().map(|(id, _)| id).collect();
+    Some(match *op {
+        Op::Rect(w, h, x, y) => C::CreateRectangle {
+            name: "r".into(),
+            size: v(w, h),
+            transform: Transform2::from_translation(v(x, y)),
+        },
+        Op::Ellipse(a, b) => C::CreateEllipse {
+            name: "e".into(),
+            radii: v(a, b),
+            transform: Transform2::IDENTITY,
+        },
+        Op::Delete(i) => C::DeletePieces(vec![pick(&pieces, i)?]),
+        Op::Translate(i, x, y) => C::TranslatePieces(vec![pick(&pieces, i)?], v(x, y)),
+        Op::MoveVertex(i, x, y) => C::MoveVertices(vec![pick(&verts, i)?], v(x, y)),
+        Op::Split(i, u) => C::SplitEdge(pick(&edges, i)?, u),
+        Op::Notch(i, u) => C::AddNotch(pick(&edges, i)?, u),
+        Op::Grain(i, a) => C::SetGrainAngle(pick(&pieces, i)?, a),
+        Op::Line(i) => C::AddInternalLine(
+            pick(&pieces, i)?,
+            Curve2::line(v(0.0, 0.0), v(0.01, 0.01)),
+            LineKind::Fold,
+        ),
+        Op::Sew(a, b) => C::AddSeam {
+            side_a: vec![SeamSegment::whole(pick(&edges, a)?)],
+            side_b: vec![SeamSegment::whole(pick(&edges, b)?)],
+            reversed: false,
+        },
+        Op::Undo | Op::Redo | Op::EndInteraction => return None,
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+
+    /// Model check: the document after any mix of edits, undos and redos
+    /// matches a simple stack of snapshots, and undoing everything returns
+    /// to the empty pattern.
+    #[test]
+    fn undo_redo_matches_snapshot_model(ops in prop::collection::vec(op(), 1..40)) {
+        let mut doc = Document::default();
+        // snapshots[k] = pattern after k applied history entries.
+        let mut snapshots = vec![doc.pattern().clone()];
+        let mut cursor = 0usize;
+        let mut mergeable: Option<String> = None;
+
+        for op in &ops {
+            match op {
+                Op::Undo => {
+                    if doc.undo().is_some() { cursor -= 1; }
+                    mergeable = None;
+                }
+                Op::Redo => {
+                    if doc.redo().is_some() { cursor += 1; }
+                    mergeable = None;
+                }
+                Op::EndInteraction => {
+                    doc.end_interaction();
+                    mergeable = None;
+                }
+                _ => {
+                    let Some(cmd) = resolve(doc.pattern(), op) else { continue };
+                    let Ok(changes) = doc.execute(&cmd) else { continue };
+                    if changes.is_empty() { continue; }
+                    snapshots.truncate(cursor + 1);
+                    let key = cmd.merge_key();
+                    if key.is_some() && key == mergeable && cursor > 0 {
+                        *snapshots.last_mut().unwrap() = doc.pattern().clone();
+                    } else {
+                        snapshots.push(doc.pattern().clone());
+                        cursor += 1;
+                    }
+                    mergeable = key;
+                }
+            }
+            prop_assert_eq!(doc.pattern(), &snapshots[cursor]);
+            prop_assert!(oxy_pattern::lint::lint(doc.pattern()).iter().all(|i| matches!(
+                i,
+                oxy_pattern::lint::Issue::SeamLengthMismatch { .. }
+                    | oxy_pattern::lint::Issue::SelfIntersecting(_)
+                    | oxy_pattern::lint::Issue::ZeroLengthEdge(_)
+            )), "structural issue: {:?}", oxy_pattern::lint::lint(doc.pattern()));
+        }
+
+        while doc.undo().is_some() {}
+        prop_assert_eq!(doc.pattern(), &snapshots[0]);
+        while doc.redo().is_some() {}
+        prop_assert_eq!(doc.pattern(), snapshots.last().unwrap());
+    }
+}

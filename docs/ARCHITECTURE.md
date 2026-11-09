@@ -106,8 +106,10 @@ Rules:
 
 ### 4.2 Identity and change tracking
 
-- Stable IDs from `slotmap` (`PieceId`, `EdgeId`, `SeamId`, ...). IDs survive
-  undo/redo and save/load.
+- Stable IDs (`PieceId`, `EdgeId`, `SeamId`, ...) are `u64` keys in ordered
+  maps (`oxy_pattern::Arena`). IDs are never reused, and undo/redo restores
+  deleted entities under their original IDs, so IDs survive undo/redo and
+  save/load. Ordered maps also make iteration and saved files deterministic.
 - Each document entity has a `revision: u64`. Derived caches (meshes, GPU
   buffers) store the revision they were built from and rebuild when stale.
 - The change-event bus (`DocEvent` enum) lets the mesh builder, sim and
@@ -126,7 +128,7 @@ Rules:
 | UI | `egui`, `egui_dock`, `egui-wgpu` | Immediate-mode; custom-painted canvases in wgpu |
 | 2D vector tessellation | `lyon` | Pattern canvas rendering |
 | Parallelism | `rayon`, `crossbeam` | |
-| IDs | `slotmap` | |
+| IDs | own `Arena` (ordered map of `u64` IDs) | `slotmap` cannot restore an entity under its old key, which exact undo needs |
 | Serialization | `serde`, `serde_json` (manifest), `postcard` or `bytemuck` raw blobs, `zip` | See FILE_FORMATS.md |
 | Mesh I/O | `tobj`, `gltf`, `dxf`, `svg`/`usvg`, `printpdf` | USD written by our own `.usda` writer first |
 | Profiling | `tracing`, `tracy-client`, `puffin` | |

@@ -20,11 +20,11 @@ A **pattern** is a set of flat **pieces**. Each piece has:
 
 ```rust
 pub struct Pattern {
-    pub pieces: SlotMap<PieceId, Piece>,
-    pub vertices: SlotMap<VertexId, Vertex>,
-    pub edges: SlotMap<EdgeId, Edge>,
-    pub internal: SlotMap<LineId, InternalLine>,
-    pub seams: SlotMap<SeamId, Seam>,
+    pub pieces: Arena<PieceId, Piece>,
+    pub vertices: Arena<VertexId, Vertex>,
+    pub edges: Arena<EdgeId, Edge>,
+    pub internal: Arena<LineId, InternalLine>,
+    pub seams: Arena<SeamId, Seam>,
     pub links: Vec<PieceLink>,          // symmetry / clone relationships
     pub sizes: SizeTable,               // grading
     pub revision: u64,
@@ -107,13 +107,20 @@ Notes:
 All commands implement:
 
 ```rust
-pub trait Command: Send + Sync + 'static {
-    fn apply(&mut self, doc: &mut Document) -> Result<ChangeSet>;
-    fn revert(&mut self, doc: &mut Document) -> Result<ChangeSet>;
-    fn label(&self) -> Cow<'static, str>;
-    fn merge(&mut self, _next: &dyn Command) -> bool { false } // coalesce drags
+pub trait Command {
+    fn label(&self) -> String;
+    /// Make the change through a Recorder; on error nothing changes.
+    fn apply(&self, rec: &mut Recorder<'_>) -> Result<(), EditError>;
+    /// Equal keys back to back merge into one undo entry (drags).
+    fn merge_key(&self) -> Option<String> { None }
 }
 ```
+
+Commands do not write their own `revert`. Every mutation goes through a
+`Recorder`, which captures the before and after value of each touched
+entity as a `Patch`. Undo applies the befores and redo the afters, so
+reverting is exact by construction. A property test runs random command,
+undo and redo sequences against a snapshot model to check this.
 
 **Linked editing:** when a piece is linked (mirror/clone), the command layer
 replays the geometric part of an edit on the linked pieces. The tool layer

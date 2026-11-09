@@ -13,3 +13,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-math.workspace = true
+oxy-pattern.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

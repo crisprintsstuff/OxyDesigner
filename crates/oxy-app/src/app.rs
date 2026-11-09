@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use oxy_math::{DVec2, Vec3};
+use oxy_doc::{DocEvent, Document, PatternCommand, SelItem};
+use oxy_math::{DVec2, Transform2, Vec3};
 use oxy_mesh::{TriMesh, primitives};
-use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Viewport3d};
+use oxy_pattern::Hit;
+use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
 
 use crate::{sample, view_pane::ViewPane};
 
@@ -20,6 +22,14 @@ struct Gpu {
     pane2d: ViewPane,
 }
 
+/// What a primary-button drag on the 2D canvas is doing.
+#[derive(Clone, Debug, PartialEq)]
+enum CanvasDrag {
+    Pan,
+    Pieces(Vec<oxy_pattern::PieceId>),
+    Vertices(Vec<oxy_pattern::VertexId>),
+}
+
 struct LoadedModel {
     name: String,
     handle: MeshHandle,
@@ -32,6 +42,10 @@ pub struct OxyApp {
     camera3d: OrbitCamera,
     camera2d: Camera2d,
     model: Option<LoadedModel>,
+    doc: Document,
+    /// The canvas shapes need rebuilding from the document.
+    canvas_dirty: bool,
+    canvas_drag: Option<CanvasDrag>,
     /// Frame the 2D canvas on its first layout (its size is unknown before).
     frame_canvas_pending: bool,
     status: String,
@@ -50,18 +64,19 @@ impl OxyApp {
         let info = rs.adapter.get_info();
         tracing::info!(adapter = %info.name, backend = ?info.backend, "GPU initialised");
 
-        let mut canvas = Canvas2d::new(&rs.device);
-        canvas.set_shapes(sample::sample_pattern());
         let mut app = Self {
             gpu: Gpu {
                 viewport: Viewport3d::new(&rs.device),
-                canvas,
+                canvas: Canvas2d::new(&rs.device),
                 pane3d: ViewPane::new(rs),
                 pane2d: ViewPane::new(rs),
             },
             camera3d: OrbitCamera::default(),
             camera2d: Camera2d::default(),
             model: None,
+            doc: sample::sample_document(),
+            canvas_dirty: true,
+            canvas_drag: None,
             frame_canvas_pending: true,
             status: format!("GPU: {} ({:?})", info.name, info.backend),
             show_about: false,
@@ -126,9 +141,7 @@ impl OxyApp {
 
     fn frame_canvas(&mut self) {
         let (w, h) = self.gpu.pane2d.target().size();
-        let shapes = self.gpu.canvas.shapes();
-        let pts = shapes.iter().flat_map(|s| s.outline.iter().copied());
-        let b = oxy_math::Aabb2::from_points(pts);
+        let b = self.doc.pattern().bounds();
         if !b.is_empty() {
             self.camera2d
                 .frame(b.min, b.max, DVec2::new(f64::from(w), f64::from(h)), 40.0);
@@ -154,6 +167,59 @@ impl OxyApp {
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                let undo = self.doc.history().undo_label().map(|l| format!("Undo {l}"));
+                if ui
+                    .add_enabled(
+                        undo.is_some(),
+                        egui::Button::new(undo.unwrap_or("Undo".into())).shortcut_text("Ctrl+Z"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.doc.undo();
+                }
+                let redo = self.doc.history().redo_label().map(|l| format!("Redo {l}"));
+                if ui
+                    .add_enabled(
+                        redo.is_some(),
+                        egui::Button::new(redo.unwrap_or("Redo".into()))
+                            .shortcut_text("Ctrl+Shift+Z"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.doc.redo();
+                }
+                ui.separator();
+                if ui.button("Add rectangle piece").clicked() {
+                    ui.close();
+                    self.add_piece(PatternCommand::CreateRectangle {
+                        name: "Rectangle".into(),
+                        size: DVec2::new(0.30, 0.20),
+                        transform: Transform2::IDENTITY,
+                    });
+                }
+                if ui.button("Add ellipse piece").clicked() {
+                    ui.close();
+                    self.add_piece(PatternCommand::CreateEllipse {
+                        name: "Ellipse".into(),
+                        radii: DVec2::new(0.15, 0.10),
+                        transform: Transform2::IDENTITY,
+                    });
+                }
+                let has_pieces = !self.doc.selection.pieces().is_empty();
+                if ui
+                    .add_enabled(
+                        has_pieces,
+                        egui::Button::new("Delete selected pieces").shortcut_text("Del"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.delete_selected();
                 }
             });
             ui.menu_button("View", |ui| {
@@ -182,6 +248,18 @@ impl OxyApp {
                 ));
                 ui.separator();
             }
+            let issues = oxy_pattern::lint::lint(self.doc.pattern()).len();
+            ui.label(format!(
+                "{} pieces, {} selected{}",
+                self.doc.pattern().piece_count(),
+                self.doc.selection.len(),
+                if issues > 0 {
+                    format!(", {issues} pattern warnings")
+                } else {
+                    String::new()
+                }
+            ));
+            ui.separator();
             ui.label(&self.status);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let dt = ui.input(|i| i.stable_dt).max(1e-4);
@@ -239,28 +317,95 @@ impl OxyApp {
             self.frame_canvas_pending = false;
         }
 
-        // Navigation: any drag pans (no editing tools yet), scroll zooms at the cursor.
-        let d = response.drag_delta() * ppp;
-        if d != egui::Vec2::ZERO {
-            self.camera2d
-                .pan(DVec2::new(f64::from(d.x), f64::from(d.y)));
+        let (w, h) = self.gpu.pane2d.target().size();
+        let view_size = DVec2::new(f64::from(w), f64::from(h));
+        let to_screen = |pos: egui::Pos2| {
+            let local = (pos - rect.min) * ppp;
+            DVec2::new(f64::from(local.x), f64::from(local.y))
+        };
+
+        // Select tool: click selects; drag moves the piece or point under the
+        // cursor, or pans on empty canvas. Right/middle drag always pans.
+        let pick_radius = 6.0 * f64::from(ppp) / self.camera2d.pixels_per_metre;
+        let hit_at = |app: &Self, pos: egui::Pos2| {
+            let world = app.camera2d.screen_to_world(to_screen(pos), view_size);
+            app.doc.pattern().hit_test(world, pick_radius)
+        };
+        let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        if response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let item = hit_at(self, pos).map(|h| self.sel_item(h));
+            match (item, additive) {
+                (Some(i), true) => {
+                    let mut s = self.doc.selection.clone();
+                    s.toggle(i);
+                    self.doc.select(s.iter());
+                }
+                (Some(i), false) => self.doc.select([i]),
+                (None, false) => self.doc.select([]),
+                (None, true) => {}
+            }
         }
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.canvas_drag = Some(match hit_at(self, pos).map(|h| self.sel_item(h)) {
+                Some(SelItem::Vertex(v)) => {
+                    if !self.doc.selection.contains(SelItem::Vertex(v)) {
+                        self.doc.select([SelItem::Vertex(v)]);
+                    }
+                    CanvasDrag::Vertices(self.doc.selection.vertices())
+                }
+                Some(SelItem::Piece(p)) => {
+                    if !self.doc.selection.contains(SelItem::Piece(p)) {
+                        self.doc.select([SelItem::Piece(p)]);
+                    }
+                    CanvasDrag::Pieces(self.doc.selection.pieces())
+                }
+                _ => CanvasDrag::Pan,
+            });
+        }
+        let d = response.drag_delta() * ppp;
+        let d_screen = DVec2::new(f64::from(d.x), f64::from(d.y));
+        let d_world = DVec2::new(d_screen.x, -d_screen.y) / self.camera2d.pixels_per_metre;
+        if d != egui::Vec2::ZERO {
+            let primary = response.dragged_by(egui::PointerButton::Primary);
+            match (&self.canvas_drag, primary) {
+                (Some(CanvasDrag::Pieces(ids)), true) => {
+                    let _ = self
+                        .doc
+                        .execute(&PatternCommand::TranslatePieces(ids.clone(), d_world));
+                }
+                (Some(CanvasDrag::Vertices(ids)), true) => {
+                    let _ = self
+                        .doc
+                        .execute(&PatternCommand::MoveVertices(ids.clone(), d_world));
+                }
+                _ => self.camera2d.pan(d_screen),
+            }
+        }
+        if response.drag_stopped() {
+            self.canvas_drag = None;
+            self.doc.end_interaction();
+        }
+
         if let Some(pos) = response.hover_pos() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
-                let local = (pos - rect.min) * ppp;
-                let (w, h) = self.gpu.pane2d.target().size();
-                self.camera2d.zoom_at(
-                    f64::from((scroll * 0.002).exp()),
-                    DVec2::new(f64::from(local.x), f64::from(local.y)),
-                    DVec2::new(f64::from(w), f64::from(h)),
-                );
+                self.camera2d
+                    .zoom_at(f64::from((scroll * 0.002).exp()), to_screen(pos), view_size);
             }
             if ui.input(|i| i.key_pressed(egui::Key::F)) {
                 self.frame_canvas();
             }
+            if ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+            {
+                self.delete_selected();
+            }
         }
 
+        self.sync_canvas();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         self.gpu.canvas.render(
             &rs.device,
@@ -272,6 +417,109 @@ impl OxyApp {
         rs.queue.submit([encoder.finish()]);
         self.gpu.pane2d.paint(ui, rect);
         overlay_label(ui, rect, "2D pattern");
+    }
+}
+
+impl OxyApp {
+    fn add_piece(&mut self, cmd: PatternCommand) {
+        match self.doc.execute(&cmd) {
+            Ok(changes) => self
+                .doc
+                .select(changes.pieces.into_iter().map(SelItem::Piece)),
+            Err(e) => self.status = format!("Could not create piece: {e}"),
+        }
+    }
+
+    fn delete_selected(&mut self) {
+        let pieces = self.doc.selection.pieces();
+        if !pieces.is_empty() {
+            let _ = self.doc.execute(&PatternCommand::DeletePieces(pieces));
+        }
+    }
+
+    /// Map a hit to the item a click selects: vertices select themselves;
+    /// edges and interiors select the whole piece.
+    fn sel_item(&self, hit: Hit) -> SelItem {
+        let p = self.doc.pattern();
+        match hit {
+            Hit::Vertex(v) => SelItem::Vertex(v),
+            Hit::Edge(e, _) => p
+                .edge(e)
+                .map_or(SelItem::Edge(e), |e| SelItem::Piece(e.piece)),
+            Hit::Piece(id) => SelItem::Piece(id),
+        }
+    }
+
+    /// Rebuild canvas shapes when the document or selection changed.
+    fn sync_canvas(&mut self) {
+        for event in self.doc.drain_events() {
+            match event {
+                DocEvent::PatternChanged(_) | DocEvent::SelectionChanged => {
+                    self.canvas_dirty = true
+                }
+            }
+        }
+        if !self.canvas_dirty {
+            return;
+        }
+        self.canvas_dirty = false;
+        const PALETTE: [[f32; 3]; 6] = [
+            [0.20, 0.36, 0.58],
+            [0.22, 0.45, 0.40],
+            [0.55, 0.38, 0.22],
+            [0.45, 0.30, 0.55],
+            [0.55, 0.25, 0.30],
+            [0.35, 0.45, 0.20],
+        ];
+        let pattern = self.doc.pattern();
+        let selection = &self.doc.selection;
+        let mut shapes: Vec<Shape2d> = pattern
+            .pieces()
+            .enumerate()
+            .map(|(i, (id, _))| {
+                let [r, g, b] = PALETTE[i % PALETTE.len()];
+                let selected = selection.contains(SelItem::Piece(id));
+                Shape2d {
+                    outline: pattern.outline_polygon(id, 2e-4),
+                    fill: [r, g, b, if selected { 0.95 } else { 0.80 }],
+                    stroke: if selected {
+                        [1.0, 0.78, 0.25, 1.0]
+                    } else {
+                        [0.85, 0.87, 0.9, 1.0]
+                    },
+                    stroke_px: if selected { 2.5 } else { 1.5 },
+                }
+            })
+            .collect();
+        // Vertex handles for selected pieces and selected vertices: small squares.
+        let s = 3.5 / self.camera2d.pixels_per_metre;
+        for (vid, vx) in pattern.vertices() {
+            let piece_selected = selection.contains(SelItem::Piece(vx.piece));
+            let vertex_selected = selection.contains(SelItem::Vertex(vid));
+            if !(piece_selected || vertex_selected) {
+                continue;
+            }
+            let Some(c) = pattern.vertex_world(vid) else {
+                continue;
+            };
+            let color = if vertex_selected {
+                [1.0, 0.78, 0.25, 1.0]
+            } else {
+                [0.95, 0.95, 0.95, 1.0]
+            };
+            shapes.push(Shape2d {
+                outline: vec![
+                    c + DVec2::new(-s, -s),
+                    c + DVec2::new(s, -s),
+                    c + DVec2::new(s, s),
+                    c + DVec2::new(-s, s),
+                ],
+                fill: color,
+                stroke: [0.05, 0.05, 0.05, 1.0],
+                stroke_px: 1.0,
+            });
+        }
+        self.gpu.canvas.set_shapes(shapes);
     }
 }
 
@@ -300,6 +548,21 @@ impl eframe::App for OxyApp {
         });
         if let Some(path) = dropped.last() {
             self.load_mesh(&rs, path);
+        }
+
+        let (undo, redo) = ui.input_mut(|i| {
+            let redo = i.consume_key(
+                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                egui::Key::Z,
+            ) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y);
+            let undo = i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z);
+            (undo, redo)
+        });
+        if undo {
+            self.doc.undo();
+        }
+        if redo {
+            self.doc.redo();
         }
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &rs));

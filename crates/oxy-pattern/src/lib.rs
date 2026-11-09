@@ -1,4 +1,26 @@
-//! 2D sewing pattern model: pieces, edges, internal lines, seams and grading.
+//! 2D sewing pattern model: pieces, outline edges, internal lines, notches
+//! and seams. See `docs/PATTERN_SYSTEM.md`.
 //!
-//! Planned in P1.1 of `docs/IMPLEMENTATION_PLAN.md`. This crate is a placeholder
-//! so the workspace layout and dependency graph exist from day one.
+//! - [`Pattern`] stores everything and answers queries (curves, lengths,
+//!   polygons, hit testing).
+//! - [`Recorder`] is the only way to change a pattern. It records a
+//!   [`Patch`] that undoes and redoes the change exactly.
+//! - [`ops`] holds the editing operations (create pieces, move points,
+//!   split edges, sew, …) built on the recorder.
+//! - [`lint`] reports problems such as self-intersections and seam
+//!   length mismatches.
+//!
+//! Units: metres. Geometry is piece-local; each piece has a canvas transform.
+
+mod arena;
+mod edit;
+pub mod lint;
+mod model;
+pub mod ops;
+mod pattern;
+
+pub use arena::{Arena, Key};
+pub use edit::{Patch, Recorder};
+pub use model::*;
+pub use ops::EditError;
+pub use pattern::{Hit, Pattern};
