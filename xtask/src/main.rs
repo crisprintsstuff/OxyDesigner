@@ -6,7 +6,7 @@ const HELP: &str = "\
 cargo xtask <command>
 
 Commands:
-  ci       Run the same checks as CI: fmt, clippy, test
+  ci       Run the same checks as CI: fmt, clippy, test, docs
   fmt      Format the workspace
   help     Show this message
 ";
@@ -42,6 +42,15 @@ fn ci() -> Result<(), String> {
         "warnings",
     ])?;
     cargo(&["test", "--workspace"])?;
+    // Same as the CI docs job: rustdoc warnings (e.g. broken links) are errors.
+    let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["doc", "--workspace", "--no-deps"])
+        .env("RUSTDOCFLAGS", "-D warnings")
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("`cargo doc` failed".into());
+    }
     Ok(())
 }
 

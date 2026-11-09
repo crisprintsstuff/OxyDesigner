@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 
 use serde::{Deserialize, Serialize};
 
-/// Implemented by the typed ID newtypes declared with [`define_id!`].
+/// Implemented by the typed ID newtypes (`PieceId`, `EdgeId`, …).
 pub trait Key: Copy + Ord + std::fmt::Debug {
     fn from_raw(raw: u64) -> Self;
     fn raw(self) -> u64;
