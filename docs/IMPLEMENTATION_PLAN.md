@@ -16,23 +16,26 @@ Conventions for every WP:
 ## Phase 0 — Foundations
 
 ### P0.1 Workspace & CI (1.5 ew)
-- [ ] Root `Cargo.toml` workspace with all crates from ARCHITECTURE §3 as
+- [x] Root `Cargo.toml` workspace with all crates from ARCHITECTURE §3 as
       empty libs/bins; shared `[workspace.package]`, `[workspace.dependencies]`,
       `[workspace.lints]` (clippy pedantic subset, `unsafe_code = "deny"` except
       in whitelisted crates)
-- [ ] `rust-toolchain.toml` (stable, pinned minor), `rustfmt.toml`,
+- [x] `rust-toolchain.toml` (stable, pinned minor), `rustfmt.toml`,
       `clippy.toml`, `deny.toml`, `.editorconfig`
-- [ ] GitHub Actions: matrix {ubuntu, windows, macos} × {fmt, clippy, test},
+- [x] GitHub Actions: matrix {ubuntu, windows, macos} × {fmt, clippy, test},
       `cargo deny`, doc build, cache (`Swatinem/rust-cache`)
-- [ ] `xtask` crate: `cargo xtask ci`, `cargo xtask scenes`, `cargo xtask dist`
-- [ ] PR template with clean-room checkbox; DCO check; `CODEOWNERS`
+- [x] `xtask` crate: `cargo xtask ci`
+- [ ] `cargo xtask scenes`, `cargo xtask dist`
+- [x] PR template with clean-room checkbox
+- [ ] DCO check; `CODEOWNERS`
 - **AC:** CI green on all OSes; `cargo xtask ci` reproduces CI locally.
 
 ### P0.2 `oxy-math` (1 ew)
-- [ ] Re-export `glam`; `Aabb2/3`, `Ray3`, `Plane`, `Transform2` (f64)
-- [ ] `Curve2` enum (Line, Quad, Cubic) over `kurbo`, with eval, tangent,
+- [x] Re-export `glam`; `Aabb2/3`, `Transform2` (f64)
+- [ ] `Ray3`, `Plane`
+- [x] `Curve2` enum (Line, Quad, Cubic) over `kurbo`, with eval, tangent,
       arc length, `t_at_length`, split, flatten(tol), nearest point
-- [ ] Polygon utilities: signed area, orientation, point-in-polygon,
+- [x] Polygon utilities: signed area, orientation, point-in-polygon,
       self-intersection test; robust orientation predicates (`robust` crate)
 - **AC:** property tests for arc-length inversion (`|len(t_at_length(s)) - s| < 1e-9`).
 
@@ -51,7 +54,7 @@ Conventions for every WP:
 - **AC:** M0 demo (see ROADMAP).
 
 ### P0.5 Governance docs (1 ew)
-- [ ] ADRs 0001–0006 accepted; licence file added; `CONTRIBUTING.md`,
+- [ ] ADRs 0002–0006 accepted (0001 and licence files done); `CONTRIBUTING.md`,
       `SECURITY.md`, `assets/PROVENANCE.md`
 
 ---

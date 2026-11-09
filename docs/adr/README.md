@@ -5,7 +5,7 @@ Consequences. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 
 | ADR | Title | Status |
 |-----|-------|--------|
-| [0001](0001-language-and-license.md) | Rust as the implementation language; licence | Proposed |
+| [0001](0001-language-and-license.md) | Rust as the implementation language; licence | Accepted |
 | [0002](0002-gpu-and-ui-stack.md) | wgpu + winit + egui for rendering and UI | Proposed |
 | [0003](0003-xpbd-cloth-solver.md) | XPBD with substepping as the primary cloth solver | Proposed |
 | [0004](0004-native-project-format.md) | ZIP + JSON + binary blobs as the native project format | Proposed |

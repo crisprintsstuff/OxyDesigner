@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/crisprintsstuff/OxyDesigner"
+authors = ["The OxyDesigner Contributors"]
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+oxy-math = { path = "crates/oxy-math" }
+oxy-pattern = { path = "crates/oxy-pattern" }
+oxy-mesh = { path = "crates/oxy-mesh" }
+oxy-material = { path = "crates/oxy-material" }
+oxy-collision = { path = "crates/oxy-collision" }
+oxy-sim = { path = "crates/oxy-sim" }
+oxy-avatar = { path = "crates/oxy-avatar" }
+oxy-doc = { path = "crates/oxy-doc" }
+oxy-io = { path = "crates/oxy-io" }
+oxy-render = { path = "crates/oxy-render" }
+
+# External crates
+glam = { version = "0.30", features = ["serde"] }
+kurbo = "0.11"
+robust = "1.1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+anyhow = "1"
+approx = "0.5"
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev]
+# Keep physics/math code usable in debug builds.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

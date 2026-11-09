@@ -5,9 +5,9 @@ simulation application. You draft 2D sewing patterns, sew them together, drape
 them on a 3D avatar with a physically based cloth solver, then render, animate
 and export the result.
 
-> **Status:** Pre-alpha / planning. This repository currently holds the design
-> documents and roadmap. Code scaffolding begins with Phase 0 (see
-> [`docs/ROADMAP.md`](docs/ROADMAP.md)).
+> **Status:** Pre-alpha, Phase 0 (foundations). The Cargo workspace, CI and
+> `oxy-math` are in place; the other crates are placeholders. See
+> [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
 > affiliated with, endorsed by, or derived from the source code, binaries,
@@ -88,30 +88,38 @@ OxyDesigner/
 │   ├── oxy-material/       # fabric parameters, presets, unit conversion
 │   ├── oxy-collision/      # BVH, SDF, spatial hashing, CCD
 │   ├── oxy-sim/            # cloth solver (CPU), constraints, sewing
-│   ├── oxy-sim-gpu/        # wgpu compute solver (Phase 6)
+│   ├── oxy-sim-gpu/        # wgpu compute solver (Phase 6, not yet created)
 │   ├── oxy-avatar/         # skinned avatars, poses, measurements
 │   ├── oxy-doc/            # document model, commands, undo/redo, project I/O
 │   ├── oxy-io/             # OBJ/glTF/USD/DXF/SVG import/export
 │   ├── oxy-render/         # wgpu renderer (viewport + 2D canvas)
 │   ├── oxy-app/            # desktop application (winit + egui)
 │   ├── oxy-cli/            # headless batch tool
-│   └── oxy-script/         # scripting API (Phase 7)
+│   └── oxy-script/         # scripting API (Phase 7, not yet created)
 ├── assets/                 # original, project-owned avatars, fabrics, icons
 ├── tests/scenes/           # regression scenes
 ├── docs/
 └── xtask/                  # build/release tooling
 ```
 
-## Building (once Phase 0 lands)
+## Building
 
 ```bash
 rustup toolchain install stable
-cargo run -p oxy-app --release
+cargo xtask ci            # fmt + clippy + tests, same as CI
 cargo test --workspace
+cargo run -p oxy-app      # placeholder until the app shell lands (P0.4)
 ```
 
 ## License
 
-To be decided before the first code commit. Recommended: dual
-`MIT OR Apache-2.0` (the Rust ecosystem convention). See
+Licensed under either of
+
+- Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE))
+- MIT license ([`LICENSE-MIT`](LICENSE-MIT))
+
+at your option. Unless you explicitly state otherwise, any contribution
+intentionally submitted for inclusion in this project, as defined in the
+Apache-2.0 license, shall be dual licensed as above, without any additional
+terms or conditions. See
 [`docs/adr/0001-language-and-license.md`](docs/adr/0001-language-and-license.md).
