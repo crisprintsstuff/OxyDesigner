@@ -1,0 +1,1050 @@
+//! 2D canvas tools (P1.4): select/move, polygon, rectangle, ellipse, add
+//! point and bend, with snapping, typed measurements and on-canvas overlays.
+//!
+//! Input handling turns pointer and keyboard events into document commands.
+//! Overlays (previews, handles, snap markers, labels, notches, grainlines,
+//! seam allowance) are drawn with egui's painter on top of the GPU-rendered
+//! pattern, in screen space.
+
+use eframe::egui::{self, Color32, Pos2, Stroke};
+use oxy_doc::{PatternCommand, SelItem};
+use oxy_math::{Curve2, DVec2, Transform2, offset_polyline};
+use oxy_pattern::snap::{self, SnapKind, SnapSettings, Snapped};
+use oxy_pattern::{EdgeId, EdgeShape, Hit, PieceId, VertexId, ops};
+
+use crate::app::OxyApp;
+
+/// The active canvas tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolKind {
+    #[default]
+    Select,
+    Polygon,
+    Rectangle,
+    Ellipse,
+    AddPoint,
+    Bend,
+}
+
+impl ToolKind {
+    pub const ALL: [ToolKind; 6] = [
+        Self::Select,
+        Self::Polygon,
+        Self::Rectangle,
+        Self::Ellipse,
+        Self::AddPoint,
+        Self::Bend,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Select => "Select",
+            Self::Polygon => "Polygon",
+            Self::Rectangle => "Rectangle",
+            Self::Ellipse => "Ellipse",
+            Self::AddPoint => "Add point",
+            Self::Bend => "Bend",
+        }
+    }
+
+    pub fn key(self) -> egui::Key {
+        match self {
+            Self::Select => egui::Key::V,
+            Self::Polygon => egui::Key::P,
+            Self::Rectangle => egui::Key::R,
+            Self::Ellipse => egui::Key::E,
+            Self::AddPoint => egui::Key::A,
+            Self::Bend => egui::Key::B,
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Self::Select => {
+                "Click to select · drag to move · drag empty space to box-select · drag curve handles to reshape"
+            }
+            Self::Polygon => {
+                "Click to add points · click the first point, double-click or Enter to finish · type a length (mm) + Enter · Shift: 15° steps · Backspace: undo point"
+            }
+            Self::Rectangle => "Drag corner to corner · or type W x H in mm + Enter",
+            Self::Ellipse => "Drag from the centre · Shift: circle · or type RX x RY in mm + Enter",
+            Self::AddPoint => "Click on an edge to insert a point",
+            Self::Bend => "Drag an edge to curve it through the cursor",
+        }
+    }
+
+    fn draws(self) -> bool {
+        !matches!(self, Self::Select)
+    }
+}
+
+/// A primary-button drag in progress.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drag {
+    Pieces(Vec<PieceId>),
+    /// Move points; the anchor follows the (snapped) cursor at `grab` offset.
+    Vertices {
+        ids: Vec<VertexId>,
+        anchor: VertexId,
+        grab: DVec2,
+    },
+    /// Move a curve control point: index 0 = quad `c` / cubic `c1`, 1 = cubic `c2`.
+    Handle {
+        edge: EdgeId,
+        index: usize,
+    },
+    BoxSelect {
+        start: DVec2,
+    },
+    /// Rectangle or ellipse being dragged out from `start`.
+    Shape {
+        start: DVec2,
+    },
+    Bend {
+        edge: EdgeId,
+    },
+}
+
+/// Tool state owned by the app.
+#[derive(Debug)]
+pub struct ToolState {
+    pub kind: ToolKind,
+    /// Points placed so far by the polygon tool (world, metres).
+    pub polygon: Vec<DVec2>,
+    pub drag: Option<Drag>,
+    /// Typed measurement (millimetres) for numeric entry.
+    pub typed: String,
+    pub grid_snap: bool,
+    /// Grid snap spacing in millimetres.
+    pub grid_mm: f64,
+    /// Snapped cursor for the current frame, if over the canvas.
+    hover: Option<Snapped>,
+    /// Edge under the cursor (select tool), for the length label.
+    hover_edge: Option<EdgeId>,
+    cursor_world: DVec2,
+}
+
+impl Default for ToolState {
+    fn default() -> Self {
+        Self {
+            kind: ToolKind::Select,
+            polygon: Vec::new(),
+            drag: None,
+            typed: String::new(),
+            grid_snap: true,
+            grid_mm: 10.0,
+            hover: None,
+            hover_edge: None,
+            cursor_world: DVec2::ZERO,
+        }
+    }
+}
+
+impl ToolState {
+    pub fn set_kind(&mut self, kind: ToolKind) {
+        self.kind = kind;
+        self.cancel();
+    }
+
+    /// Abandon the operation in progress.
+    pub fn cancel(&mut self) {
+        self.polygon.clear();
+        self.drag = None;
+        self.typed.clear();
+    }
+}
+
+/// Mapping between egui screen points and canvas world coordinates.
+#[derive(Clone, Copy)]
+pub struct View {
+    pub rect: egui::Rect,
+    pub ppp: f32,
+    pub camera: oxy_render::Camera2d,
+    pub size_px: DVec2,
+}
+
+impl View {
+    pub fn to_world(self, pos: Pos2) -> DVec2 {
+        let local = (pos - self.rect.min) * self.ppp;
+        self.camera.screen_to_world(
+            DVec2::new(f64::from(local.x), f64::from(local.y)),
+            self.size_px,
+        )
+    }
+
+    pub fn to_screen(self, world: DVec2) -> Pos2 {
+        let s = self.camera.world_to_screen(world, self.size_px);
+        self.rect.min + egui::vec2(s.x as f32, s.y as f32) / self.ppp
+    }
+
+    /// World length of `points` screen points.
+    pub fn world_len(self, points: f32) -> f64 {
+        f64::from(points * self.ppp) / self.camera.pixels_per_metre
+    }
+}
+
+/// Format a length in metres as millimetres.
+pub fn fmt_mm(m: f64) -> String {
+    format!("{:.1} mm", m * 1000.0)
+}
+
+/// Parse a typed length in millimetres ("150", "12.5") into metres.
+pub fn parse_length_mm(s: &str) -> Option<f64> {
+    let v: f64 = s.trim().parse().ok()?;
+    (v > 0.0 && v.is_finite()).then_some(v / 1000.0)
+}
+
+/// Parse "W x H" in millimetres ("300x200", "300 * 200"); a single number
+/// means a square/circle. Returns metres.
+pub fn parse_dims_mm(s: &str) -> Option<DVec2> {
+    let s = s.trim().to_ascii_lowercase();
+    let mut parts = s.split(['x', '*']).map(str::trim);
+    let a = parse_length_mm(parts.next()?)?;
+    let b = match parts.next() {
+        Some(p) => parse_length_mm(p)?,
+        None => a,
+    };
+    parts.next().is_none().then_some(DVec2::new(a, b))
+}
+
+const SNAP_COLOR: Color32 = Color32::from_rgb(80, 220, 255);
+const PREVIEW_COLOR: Color32 = Color32::from_rgb(255, 200, 70);
+const HANDLE_COLOR: Color32 = Color32::from_rgb(255, 200, 70);
+const LABEL_BG: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 200);
+
+impl OxyApp {
+    fn snap_settings(&self, view: &View) -> SnapSettings {
+        SnapSettings {
+            radius: view.world_len(8.0),
+            grid: self.tools.grid_snap.then_some(self.tools.grid_mm / 1000.0),
+            ..Default::default()
+        }
+    }
+
+    /// Snap the cursor; Alt disables snapping.
+    fn snap_cursor(&self, ui: &egui::Ui, view: &View, world: DVec2, ignore: &[PieceId]) -> Snapped {
+        if ui.input(|i| i.modifiers.alt) {
+            return Snapped {
+                point: world,
+                kind: SnapKind::Free,
+            };
+        }
+        snap::snap(self.doc.pattern(), world, &self.snap_settings(view), ignore)
+    }
+
+    /// Handle canvas input for the active tool.
+    pub fn canvas_input(&mut self, ui: &egui::Ui, response: &egui::Response, view: &View) {
+        // Tool hotkeys and Escape (only while the canvas is hovered).
+        if response.hovered() {
+            let pressed: Vec<ToolKind> = ToolKind::ALL
+                .into_iter()
+                .filter(|t| ui.input(|i| i.key_pressed(t.key()) && i.modifiers.is_none()))
+                .collect();
+            if let Some(&t) = pressed.last() {
+                self.tools.set_kind(t);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if self.tools.drag.is_some()
+                    || !self.tools.polygon.is_empty()
+                    || !self.tools.typed.is_empty()
+                {
+                    self.tools.cancel();
+                } else {
+                    self.tools.set_kind(ToolKind::Select);
+                }
+            }
+            self.numeric_entry(ui);
+        }
+
+        // Right/middle drag always pans; scroll zooms at the cursor.
+        if response.dragged_by(egui::PointerButton::Secondary)
+            || response.dragged_by(egui::PointerButton::Middle)
+        {
+            let d = response.drag_delta() * view.ppp;
+            self.camera2d
+                .pan(DVec2::new(f64::from(d.x), f64::from(d.y)));
+        }
+
+        let Some(pos) = response
+            .hover_pos()
+            .or_else(|| response.interact_pointer_pos())
+        else {
+            self.tools.hover = None;
+            self.tools.hover_edge = None;
+            return;
+        };
+        let cursor = view.to_world(pos);
+        self.tools.cursor_world = cursor;
+        // egui reports a drag only after the pointer has moved a few pixels;
+        // drags must start where the button went down, not where they were
+        // recognised.
+        let origin = ui
+            .input(|i| i.pointer.press_origin())
+            .filter(|_| response.drag_started())
+            .map_or(cursor, |p| view.to_world(p));
+        let shift = ui.input(|i| i.modifiers.shift);
+
+        let mut hover = self.snap_cursor(ui, view, cursor, &[]);
+        if self.tools.kind == ToolKind::Polygon && shift {
+            if let Some(&last) = self.tools.polygon.last() {
+                hover = Snapped {
+                    point: snap::constrain_angle(last, cursor, 15f64.to_radians()),
+                    kind: SnapKind::Free,
+                };
+            }
+        }
+        self.tools.hover = Some(hover);
+        self.tools.hover_edge = match self.doc.pattern().hit_test(cursor, view.world_len(6.0)) {
+            Some(Hit::Edge(e, _)) => Some(e),
+            _ => None,
+        };
+
+        match self.tools.kind {
+            ToolKind::Select => self.select_tool(ui, response, view, cursor, origin),
+            ToolKind::Polygon => self.polygon_tool(ui, response, view, hover),
+            ToolKind::Rectangle | ToolKind::Ellipse => {
+                let start = self.snap_cursor(ui, view, origin, &[]).point;
+                self.shape_tool(ui, response, hover, start);
+            }
+            ToolKind::AddPoint => {
+                if response.clicked() {
+                    let target = match hover.kind {
+                        SnapKind::OnEdge(e, u) => Some((e, u)),
+                        SnapKind::Midpoint(e) => Some((e, 0.5)),
+                        _ => None,
+                    };
+                    if let Some((e, u)) = target {
+                        if let Err(err) = self.doc.execute(&PatternCommand::SplitEdge(e, u)) {
+                            self.status = format!("Cannot add a point there: {err}");
+                        }
+                    }
+                }
+            }
+            ToolKind::Bend => self.bend_tool(response, view, cursor, origin),
+        }
+
+        if response.drag_stopped() {
+            self.tools.drag = None;
+            self.doc.end_interaction();
+        }
+    }
+
+    /// Collect typed digits for numeric entry; Enter applies, Backspace edits.
+    fn numeric_entry(&mut self, ui: &egui::Ui) {
+        if !self.tools.kind.draws() {
+            return;
+        }
+        let (text, enter, backspace) = ui.input(|i| {
+            let text: String = i
+                .events
+                .iter()
+                .filter_map(|e| {
+                    if let egui::Event::Text(t) = e {
+                        Some(t.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .collect::<String>()
+                .chars()
+                .filter(|c| c.is_ascii_digit() || matches!(c, '.' | 'x' | 'X' | '*'))
+                .collect();
+            (
+                text,
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Backspace),
+            )
+        });
+        self.tools.typed.push_str(&text);
+        if backspace && self.tools.typed.pop().is_none() && self.tools.kind == ToolKind::Polygon {
+            self.tools.polygon.pop();
+        }
+        if !enter {
+            return;
+        }
+        let typed = std::mem::take(&mut self.tools.typed);
+        let at = self
+            .tools
+            .hover
+            .map_or(self.tools.cursor_world, |h| h.point);
+        match self.tools.kind {
+            ToolKind::Polygon => match (typed.is_empty(), self.tools.polygon.last().copied()) {
+                (true, _) => self.finish_polygon(),
+                (false, Some(last)) => {
+                    // Place the next point `typed` mm from the last point, towards the cursor.
+                    if let Some(len) = parse_length_mm(&typed) {
+                        let dir = (at - last).try_normalize().unwrap_or(DVec2::X);
+                        self.tools.polygon.push(last + dir * len);
+                    }
+                }
+                (false, None) => self.status = "Click the first point, then type a length".into(),
+            },
+            ToolKind::Rectangle => match parse_dims_mm(&typed) {
+                Some(size) => self.create_rect(at, at + size),
+                None => self.status = format!("Could not read “{typed}” as W x H in mm"),
+            },
+            ToolKind::Ellipse => match parse_dims_mm(&typed) {
+                Some(r) => self.create_ellipse(at, r),
+                None => self.status = format!("Could not read “{typed}” as RX x RY in mm"),
+            },
+            _ => {}
+        }
+    }
+
+    fn select_tool(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        view: &View,
+        cursor: DVec2,
+        origin: DVec2,
+    ) {
+        let pick = view.world_len(6.0);
+        let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        if response.clicked() {
+            let item = self
+                .doc
+                .pattern()
+                .hit_test(cursor, pick)
+                .map(|h| self.sel_item(h));
+            match (item, additive) {
+                (Some(i), true) => {
+                    let mut s = self.doc.selection.clone();
+                    s.toggle(i);
+                    self.doc.select(s.iter());
+                }
+                (Some(i), false) => self.doc.select([i]),
+                (None, false) => self.doc.select([]),
+                (None, true) => {}
+            }
+        }
+
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            let drag = if let Some((edge, index)) = self.handle_at(view, origin) {
+                Drag::Handle { edge, index }
+            } else {
+                match self
+                    .doc
+                    .pattern()
+                    .hit_test(origin, pick)
+                    .map(|h| self.sel_item(h))
+                {
+                    Some(SelItem::Vertex(v)) => {
+                        if !self.doc.selection.contains(SelItem::Vertex(v)) {
+                            self.doc.select([SelItem::Vertex(v)]);
+                        }
+                        let anchor_pos = self.doc.pattern().vertex_world(v).unwrap_or(origin);
+                        Drag::Vertices {
+                            ids: self.doc.selection.vertices(),
+                            anchor: v,
+                            grab: anchor_pos - origin,
+                        }
+                    }
+                    Some(SelItem::Piece(p)) => {
+                        if !self.doc.selection.contains(SelItem::Piece(p)) {
+                            self.doc.select([SelItem::Piece(p)]);
+                        }
+                        Drag::Pieces(self.doc.selection.pieces())
+                    }
+                    _ => Drag::BoxSelect { start: origin },
+                }
+            };
+            self.tools.drag = Some(drag);
+        }
+
+        if !response.dragged_by(egui::PointerButton::Primary) {
+            if response.drag_stopped() {
+                if let Some(Drag::BoxSelect { start }) = self.tools.drag.clone() {
+                    self.box_select(start, cursor, additive);
+                }
+            }
+            return;
+        }
+        let d = response.drag_delta() * view.ppp;
+        let d_world = DVec2::new(f64::from(d.x), -f64::from(d.y)) / self.camera2d.pixels_per_metre;
+        match self.tools.drag.clone() {
+            Some(Drag::Pieces(ids)) if d_world != DVec2::ZERO => {
+                let _ = self
+                    .doc
+                    .execute(&PatternCommand::TranslatePieces(ids, d_world));
+            }
+            Some(Drag::Vertices { ids, anchor, grab }) => {
+                let Some(piece) = self.doc.pattern().vertex(anchor).map(|v| v.piece) else {
+                    return;
+                };
+                let target = self.snap_cursor(ui, view, cursor + grab, &[piece]).point;
+                let Some(now) = self.doc.pattern().vertex_world(anchor) else {
+                    return;
+                };
+                let delta = target - now;
+                if delta.length() > 1e-12 {
+                    let _ = self.doc.execute(&PatternCommand::MoveVertices(ids, delta));
+                }
+            }
+            Some(Drag::Handle { edge, index }) => self.drag_handle(ui, view, edge, index, cursor),
+            _ => {}
+        }
+    }
+
+    fn box_select(&mut self, a: DVec2, b: DVec2, additive: bool) {
+        let (min, max) = (a.min(b), a.max(b));
+        let p = self.doc.pattern();
+        let inside: Vec<SelItem> = p
+            .pieces()
+            .filter(|(id, _)| {
+                let bb = p.piece_bounds(*id);
+                !bb.is_empty() && bb.min.cmpge(min).all() && bb.max.cmple(max).all()
+            })
+            .map(|(id, _)| SelItem::Piece(id))
+            .collect();
+        if additive {
+            let mut s = self.doc.selection.clone();
+            inside.into_iter().for_each(|i| s.add(i));
+            self.doc.select(s.iter());
+        } else {
+            self.doc.select(inside);
+        }
+    }
+
+    /// Curve control points of selected pieces, in world space:
+    /// (edge, index, endpoint it hangs from, control point).
+    fn handles(&self) -> Vec<(EdgeId, usize, DVec2, DVec2)> {
+        let p = self.doc.pattern();
+        let mut out = Vec::new();
+        for piece in self.doc.selection.pieces() {
+            let Some(t) = p.piece(piece).map(|x| x.transform) else {
+                continue;
+            };
+            for e in p.piece_edges(piece) {
+                let Some(curve) = p.edge_curve(e) else {
+                    continue;
+                };
+                let (a, b) = (t.apply_point(curve.start()), t.apply_point(curve.end()));
+                match curve {
+                    Curve2::Quad { c, .. } => out.push((e, 0, (a + b) * 0.5, t.apply_point(c))),
+                    Curve2::Cubic { c1, c2, .. } => {
+                        out.push((e, 0, a, t.apply_point(c1)));
+                        out.push((e, 1, b, t.apply_point(c2)));
+                    }
+                    Curve2::Line { .. } => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn handle_at(&self, view: &View, world: DVec2) -> Option<(EdgeId, usize)> {
+        let r = view.world_len(7.0);
+        self.handles()
+            .into_iter()
+            .map(|(e, i, _, c)| (c.distance(world), e, i))
+            .filter(|(d, ..)| *d <= r)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, e, i)| (e, i))
+    }
+
+    fn drag_handle(
+        &mut self,
+        ui: &egui::Ui,
+        view: &View,
+        edge: EdgeId,
+        index: usize,
+        cursor: DVec2,
+    ) {
+        let p = self.doc.pattern();
+        let Some(e) = p.edge(edge) else { return };
+        let Some(t) = p.piece(e.piece).map(|x| x.transform) else {
+            return;
+        };
+        let target = self.snap_cursor(ui, view, cursor, &[e.piece]).point;
+        let local = t.inverse().apply_point(target);
+        let shape = match (e.shape, index) {
+            (EdgeShape::Quad { .. }, _) => EdgeShape::Quad { c: local },
+            (EdgeShape::Cubic { c2, .. }, 0) => EdgeShape::Cubic { c1: local, c2 },
+            (EdgeShape::Cubic { c1, .. }, _) => EdgeShape::Cubic { c1, c2: local },
+            (EdgeShape::Line, _) => return,
+        };
+        let _ = self.doc.execute(&PatternCommand::SetEdgeShape(edge, shape));
+    }
+
+    fn polygon_tool(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        view: &View,
+        hover: Snapped,
+    ) {
+        if response.double_clicked() {
+            self.finish_polygon();
+            return;
+        }
+        if response.clicked() {
+            let closes = self.tools.polygon.len() >= 3
+                && self.tools.polygon[0].distance(hover.point) <= view.world_len(8.0);
+            if closes {
+                self.finish_polygon();
+            } else if self
+                .tools
+                .polygon
+                .last()
+                .is_none_or(|l| l.distance(hover.point) > 1e-6)
+            {
+                self.tools.polygon.push(hover.point);
+            }
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Enter))
+            && self.tools.typed.is_empty()
+            && self.tools.polygon.len() >= 3
+        {
+            self.finish_polygon();
+        }
+    }
+
+    fn finish_polygon(&mut self) {
+        let pts = std::mem::take(&mut self.tools.polygon);
+        if pts.len() < 3 {
+            self.status = "A piece needs at least 3 points".into();
+            return;
+        }
+        let origin = pts[0];
+        let local: Vec<DVec2> = pts.iter().map(|p| *p - origin).collect();
+        let name = self.next_piece_name();
+        let cmd = PatternCommand::CreatePolygon {
+            name,
+            points: local,
+            transform: Transform2::from_translation(origin),
+        };
+        self.create(cmd);
+    }
+
+    fn shape_tool(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        hover: Snapped,
+        start: DVec2,
+    ) {
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            self.tools.drag = Some(Drag::Shape { start });
+        }
+        if response.drag_stopped() {
+            if let Some(Drag::Shape { start }) = self.tools.drag.take() {
+                let end = hover.point;
+                match self.tools.kind {
+                    ToolKind::Rectangle => self.create_rect(start, end),
+                    _ => {
+                        let mut r = (end - start).abs();
+                        if ui.input(|i| i.modifiers.shift) {
+                            r = DVec2::splat(r.max_element());
+                        }
+                        self.create_ellipse(start, r);
+                    }
+                }
+            }
+        }
+    }
+
+    fn create_rect(&mut self, a: DVec2, b: DVec2) {
+        let (min, size) = (a.min(b), (b - a).abs());
+        if size.min_element() < 1e-3 {
+            return;
+        }
+        let name = self.next_piece_name();
+        self.create(PatternCommand::CreateRectangle {
+            name,
+            size,
+            transform: Transform2::from_translation(min),
+        });
+    }
+
+    fn create_ellipse(&mut self, centre: DVec2, radii: DVec2) {
+        if radii.min_element() < 1e-3 {
+            return;
+        }
+        let name = self.next_piece_name();
+        self.create(PatternCommand::CreateEllipse {
+            name,
+            radii,
+            transform: Transform2::from_translation(centre),
+        });
+    }
+
+    fn create(&mut self, cmd: PatternCommand) {
+        match self.doc.execute(&cmd) {
+            Ok(changes) => self
+                .doc
+                .select(changes.pieces.into_iter().map(SelItem::Piece)),
+            Err(e) => self.status = format!("Could not create piece: {e}"),
+        }
+    }
+
+    fn next_piece_name(&self) -> String {
+        format!("Piece {}", self.doc.pattern().piece_count() + 1)
+    }
+
+    fn bend_tool(&mut self, response: &egui::Response, view: &View, cursor: DVec2, origin: DVec2) {
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(Hit::Edge(e, _)) = self.doc.pattern().hit_test(origin, view.world_len(8.0))
+            {
+                self.tools.drag = Some(Drag::Bend { edge: e });
+            }
+        }
+        if let Some(Drag::Bend { edge }) = self.tools.drag.clone() {
+            if response.dragged_by(egui::PointerButton::Primary) {
+                let p = self.doc.pattern();
+                let (Some(e), Some(curve)) = (p.edge(edge), p.edge_curve(edge)) else {
+                    return;
+                };
+                let Some(t) = p.piece(e.piece).map(|x| x.transform) else {
+                    return;
+                };
+                let shape =
+                    ops::quad_through(curve.start(), curve.end(), t.inverse().apply_point(cursor));
+                let _ = self.doc.execute(&PatternCommand::SetEdgeShape(edge, shape));
+            }
+        }
+    }
+
+    /// Rotate (radians, counter-clockwise) or mirror the selected pieces
+    /// about the centre of their combined bounds, as one undo step.
+    pub fn transform_selection(&mut self, rotate: f64, mirror: bool) {
+        let p = self.doc.pattern();
+        let pieces = self.doc.selection.pieces();
+        let bounds = pieces
+            .iter()
+            .map(|&id| p.piece_bounds(id))
+            .fold(oxy_math::Aabb2::EMPTY, oxy_math::Aabb2::union);
+        if bounds.is_empty() {
+            return;
+        }
+        let c = bounds.center();
+        let list: Vec<(PieceId, Transform2)> = pieces
+            .iter()
+            .filter_map(|&id| {
+                let t = p.piece(id)?.transform;
+                Some((
+                    id,
+                    if mirror {
+                        t.mirrored_about(c)
+                    } else {
+                        t.rotated_about(c, rotate)
+                    },
+                ))
+            })
+            .collect();
+        let _ = self.doc.execute(&PatternCommand::SetTransforms(list));
+    }
+
+    // ------------------------------------------------------------------
+    // Overlays
+    // ------------------------------------------------------------------
+
+    /// Draw piece annotations, handles, previews, snap markers and labels.
+    pub fn canvas_overlay(&self, ui: &egui::Ui, view: &View) {
+        let painter = ui.painter().with_clip_rect(view.rect);
+        self.draw_annotations(&painter, view);
+        self.draw_handles(&painter, view);
+        self.draw_tool_preview(&painter, view);
+    }
+
+    fn draw_annotations(&self, painter: &egui::Painter, view: &View) {
+        let p = self.doc.pattern();
+        let thin = Stroke::new(1.0, Color32::from_gray(225));
+        for (id, piece) in p.pieces() {
+            let t = piece.transform;
+            // Seam allowance: dashed offset of each edge that has one,
+            // walked in outline (counter-clockwise) order so it lies outside.
+            for oe in &piece.outline {
+                let (Some(e), Some(curve)) = (p.edge(oe.edge), p.edge_curve(oe.edge)) else {
+                    continue;
+                };
+                let Some(w) = e.seam_allowance.filter(|w| *w > 0.0) else {
+                    continue;
+                };
+                let curve = if oe.reversed { curve.reversed() } else { curve };
+                let off = offset_polyline(&curve.flatten(view.world_len(0.5).max(1e-5)), w);
+                let pts: Vec<Pos2> = off
+                    .iter()
+                    .map(|q| view.to_screen(t.apply_point(*q)))
+                    .collect();
+                painter.extend(egui::Shape::dashed_line(
+                    &pts,
+                    Stroke::new(1.0, Color32::from_gray(200)),
+                    5.0,
+                    3.0,
+                ));
+            }
+            // Notches: short ticks pointing into the piece.
+            for oe in &piece.outline {
+                let (Some(e), Some(curve)) = (p.edge(oe.edge), p.edge_curve(oe.edge)) else {
+                    continue;
+                };
+                for n in &e.notches {
+                    let len = curve.length();
+                    let tpar = curve.t_at_length(n.u * len);
+                    let at = t.apply_point(curve.eval(tpar));
+                    let mut tangent = t.apply_vector(curve.tangent(tpar));
+                    if oe.reversed {
+                        tangent = -tangent;
+                    }
+                    let inward = if t.mirrored {
+                        DVec2::new(tangent.y, -tangent.x)
+                    } else {
+                        DVec2::new(-tangent.y, tangent.x)
+                    };
+                    let a = view.to_screen(at);
+                    let b = view.to_screen(at + inward * view.world_len(7.0));
+                    painter.line_segment([a, b], Stroke::new(1.5, Color32::WHITE));
+                }
+            }
+            // Grainline (double arrow) and name at the piece centre.
+            let bb = p.piece_bounds(id);
+            if bb.is_empty() {
+                continue;
+            }
+            let c = bb.center();
+            let local_dir = DVec2::new(-piece.grain_angle.sin(), piece.grain_angle.cos());
+            let dir = t.apply_vector(local_dir).normalize_or(DVec2::Y);
+            let half = bb.size().min_element() * 0.3;
+            let (a, b) = (
+                view.to_screen(c - dir * half),
+                view.to_screen(c + dir * half),
+            );
+            painter.line_segment([a, b], thin);
+            for (tip, back) in [(b, a), (a, b)] {
+                let v = (back - tip).normalized() * 7.0;
+                let side = egui::vec2(-v.y, v.x) * 0.45;
+                painter.line_segment([tip, tip + v + side], thin);
+                painter.line_segment([tip, tip + v - side], thin);
+            }
+            let name_pos = view.to_screen(c) + egui::vec2(8.0, 0.0);
+            painter.text(
+                name_pos,
+                egui::Align2::LEFT_CENTER,
+                &piece.name,
+                egui::FontId::proportional(12.0),
+                Color32::from_gray(235),
+            );
+        }
+    }
+
+    fn draw_handles(&self, painter: &egui::Painter, view: &View) {
+        for (_, _, anchor, c) in self.handles() {
+            let (a, h) = (view.to_screen(anchor), view.to_screen(c));
+            painter.line_segment([a, h], Stroke::new(1.0, HANDLE_COLOR.gamma_multiply(0.7)));
+            painter.circle(
+                h,
+                4.0,
+                Color32::from_gray(20),
+                Stroke::new(1.5, HANDLE_COLOR),
+            );
+        }
+    }
+
+    fn draw_tool_preview(&self, painter: &egui::Painter, view: &View) {
+        let pen = Stroke::new(1.5, PREVIEW_COLOR);
+        let hover = self.tools.hover;
+        let mut label: Option<String> = None;
+
+        match (&self.tools.drag, self.tools.kind) {
+            (Some(Drag::BoxSelect { start }), _) => {
+                let r = egui::Rect::from_two_pos(
+                    view.to_screen(*start),
+                    view.to_screen(self.tools.cursor_world),
+                );
+                painter.rect(
+                    r,
+                    0.0,
+                    SNAP_COLOR.gamma_multiply(0.12),
+                    Stroke::new(1.0, SNAP_COLOR),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            (Some(Drag::Shape { start }), kind) => {
+                let end = hover.map_or(self.tools.cursor_world, |h| h.point);
+                if kind == ToolKind::Rectangle {
+                    let r = egui::Rect::from_two_pos(view.to_screen(*start), view.to_screen(end));
+                    painter.rect_stroke(r, 0.0, pen, egui::StrokeKind::Middle);
+                    let s = (end - *start).abs();
+                    label = Some(format!("{} × {}", fmt_mm(s.x), fmt_mm(s.y)));
+                } else {
+                    let r = (end - *start).abs();
+                    let pts: Vec<Pos2> = (0..=64)
+                        .map(|i| {
+                            let a = f64::from(i) / 64.0 * std::f64::consts::TAU;
+                            view.to_screen(*start + DVec2::new(r.x * a.cos(), r.y * a.sin()))
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(pts, pen));
+                    label = Some(format!("radii {} × {}", fmt_mm(r.x), fmt_mm(r.y)));
+                }
+            }
+            (_, ToolKind::Polygon) if !self.tools.polygon.is_empty() => {
+                let mut pts: Vec<Pos2> = self
+                    .tools
+                    .polygon
+                    .iter()
+                    .map(|q| view.to_screen(*q))
+                    .collect();
+                for q in &pts {
+                    painter.circle_filled(*q, 3.0, PREVIEW_COLOR);
+                }
+                if let (Some(h), Some(&last)) = (hover, self.tools.polygon.last()) {
+                    pts.push(view.to_screen(h.point));
+                    let d = h.point - last;
+                    label = Some(format!(
+                        "{}  {:.1}°",
+                        fmt_mm(d.length()),
+                        d.y.atan2(d.x).to_degrees()
+                    ));
+                }
+                painter.add(egui::Shape::line(pts, pen));
+            }
+            (None, ToolKind::Select) => {
+                if let Some(e) = self.tools.hover_edge
+                    && let Some(len) = self.doc.pattern().edge_length(e)
+                {
+                    label = Some(fmt_mm(len));
+                }
+            }
+            _ => {}
+        }
+
+        if !self.tools.typed.is_empty() {
+            label = Some(format!("{} mm  (Enter to apply)", self.tools.typed));
+        }
+
+        // Snap marker.
+        if let Some(h) = hover
+            && (self.tools.kind.draws()
+                || matches!(
+                    self.tools.drag,
+                    Some(Drag::Vertices { .. } | Drag::Handle { .. })
+                ))
+        {
+            let s = view.to_screen(h.point);
+            let stroke = Stroke::new(1.5, SNAP_COLOR);
+            match h.kind {
+                SnapKind::Vertex(_) => {
+                    painter.rect_stroke(
+                        egui::Rect::from_center_size(s, egui::vec2(10.0, 10.0)),
+                        0.0,
+                        stroke,
+                        egui::StrokeKind::Middle,
+                    );
+                }
+                SnapKind::Midpoint(_) => {
+                    let d = 6.0;
+                    painter.add(egui::Shape::closed_line(
+                        vec![
+                            s + egui::vec2(0.0, -d),
+                            s + egui::vec2(d, 0.0),
+                            s + egui::vec2(0.0, d),
+                            s + egui::vec2(-d, 0.0),
+                        ],
+                        stroke,
+                    ));
+                }
+                SnapKind::OnEdge(..) => {
+                    painter.circle_stroke(s, 5.0, stroke);
+                }
+                SnapKind::Grid => {
+                    painter
+                        .line_segment([s - egui::vec2(5.0, 0.0), s + egui::vec2(5.0, 0.0)], stroke);
+                    painter
+                        .line_segment([s - egui::vec2(0.0, 5.0), s + egui::vec2(0.0, 5.0)], stroke);
+                }
+                SnapKind::Free => {}
+            }
+        }
+
+        if let (Some(text), Some(h)) = (label, hover) {
+            let pos = view.to_screen(h.point) + egui::vec2(14.0, 14.0);
+            let galley =
+                painter.layout_no_wrap(text, egui::FontId::monospace(12.0), Color32::WHITE);
+            let r = egui::Rect::from_min_size(pos, galley.size()).expand(3.0);
+            painter.rect_filled(r, 3.0, LABEL_BG);
+            painter.galley(pos, galley, Color32::WHITE);
+        }
+
+        // Tool hint along the bottom of the canvas.
+        painter.text(
+            view.rect.left_bottom() + egui::vec2(8.0, -6.0),
+            egui::Align2::LEFT_BOTTOM,
+            self.tools.kind.hint(),
+            egui::FontId::proportional(11.5),
+            Color32::from_gray(150),
+        );
+    }
+
+    /// Floating toolbar in the top-left corner of the canvas.
+    pub fn toolbar_ui(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        egui::Area::new(egui::Id::unique("canvas-toolbar"))
+            .fixed_pos(rect.left_top() + egui::vec2(8.0, 24.0))
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for t in ToolKind::ALL {
+                            let key = format!("{:?}", t.key());
+                            let resp = ui
+                                .selectable_label(self.tools.kind == t, t.label())
+                                .on_hover_text(format!("{} ({key})", t.label()));
+                            if resp.clicked() {
+                                self.tools.set_kind(t);
+                            }
+                        }
+                        ui.separator();
+                        ui.checkbox(&mut self.tools.grid_snap, "Grid");
+                        ui.add_enabled(
+                            self.tools.grid_snap,
+                            egui::DragValue::new(&mut self.tools.grid_mm)
+                                .range(0.5..=500.0)
+                                .suffix(" mm")
+                                .speed(0.5),
+                        )
+                        .on_hover_text("Grid snap spacing (hold Alt to disable snapping)");
+                    });
+                });
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_lengths_and_dimensions_in_mm() {
+        assert_eq!(parse_length_mm("150"), Some(0.15));
+        assert_eq!(parse_length_mm(" 12.5 "), Some(0.0125));
+        assert_eq!(parse_length_mm("0"), None);
+        assert_eq!(parse_length_mm("abc"), None);
+        assert_eq!(parse_dims_mm("300x200"), Some(DVec2::new(0.3, 0.2)));
+        assert_eq!(parse_dims_mm("300 * 200"), Some(DVec2::new(0.3, 0.2)));
+        assert_eq!(parse_dims_mm("250"), Some(DVec2::new(0.25, 0.25)));
+        assert_eq!(parse_dims_mm("1x2x3"), None);
+        assert_eq!(parse_dims_mm("x"), None);
+    }
+
+    #[test]
+    fn view_roundtrip() {
+        let view = View {
+            rect: egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(400.0, 300.0)),
+            ppp: 2.0,
+            camera: oxy_render::Camera2d {
+                center: DVec2::new(0.1, 0.2),
+                pixels_per_metre: 1500.0,
+            },
+            size_px: DVec2::new(800.0, 600.0),
+        };
+        let w = DVec2::new(0.3, -0.05);
+        assert!((view.to_world(view.to_screen(w)) - w).length() < 1e-6);
+        assert!((view.world_len(10.0) - 20.0 / 1500.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mm_format() {
+        assert_eq!(fmt_mm(0.1234), "123.4 mm");
+    }
+}

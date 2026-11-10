@@ -102,12 +102,19 @@ Conventions for every WP:
 - **AC:** round-trip equality; loading a corrupted file returns an error, never panics (fuzzed).
 
 ### P1.4 2D canvas interaction (6 ew) — deps: P0.3, P1.2
-- [ ] Tool framework (`Tool` trait, registry, overlay painter, cursor hints)
-- [ ] Tools: Select/Transform (move/rotate/scale/flip; box & lasso select),
-      Polygon, Rectangle, Ellipse, Add Point, Curve Point, Bend Edge
-- [ ] Snapping engine (PATTERN_SYSTEM §5) with visual indicators
-- [ ] Numeric entry overlay; measurements; rulers & guides
-- [ ] Piece rendering: fill, outline, seam allowance, notches, grain arrows, labels
+- [x] Tool framework (tool state machine, toolbar with hotkeys, overlay
+      painter, per-tool hints)
+- [x] Tools: Select (move pieces and points, box select, rotate 90°/flip via
+      Edit menu, drag curve handles), Polygon, Rectangle, Ellipse, Add Point,
+      Bend Edge
+- [ ] Scale, lasso select, free rotation
+- [x] Snapping engine (`oxy_pattern::snap`: vertex, midpoint, on-edge, grid;
+      Shift for 15° steps; Alt disables) with visual indicators
+- [x] Numeric entry (typed lengths in mm; `W x H` for rectangles and
+      ellipses); live length/angle labels; hovered edge length
+- [ ] Rulers & guides
+- [x] Piece rendering: fill, outline, dashed seam allowance, notches, grain
+      arrows, labels
 - **AC:** draft a T-shirt block using only these tools; all edits undoable.
 
 ### P1.5 Advanced drafting (5 ew) — deps: P1.4

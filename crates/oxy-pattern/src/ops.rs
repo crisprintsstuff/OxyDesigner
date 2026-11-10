@@ -537,6 +537,15 @@ pub fn reverse_seam(rec: &mut Recorder<'_>, seam: SeamId) -> Result<(), EditErro
     Ok(())
 }
 
+/// Quadratic edge shape from `a` to `b` whose curve passes through
+/// `through` at its middle (`t = 0.5`). Used by the bend tool.
+pub fn quad_through(a: DVec2, b: DVec2, through: DVec2) -> EdgeShape {
+    // B(0.5) = (a + 2c + b) / 4  =>  c = 2·through − (a + b) / 2
+    EdgeShape::Quad {
+        c: through * 2.0 - (a + b) * 0.5,
+    }
+}
+
 fn curve_for(a: DVec2, shape: EdgeShape, b: DVec2) -> Curve2 {
     match shape {
         EdgeShape::Line => Curve2::line(a, b),

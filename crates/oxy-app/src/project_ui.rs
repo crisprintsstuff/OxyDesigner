@@ -122,7 +122,7 @@ impl OxyApp {
         self.doc = doc;
         self.doc.drain_events();
         self.canvas_dirty = true;
-        self.canvas_drag = None;
+        self.tools.cancel();
         self.frame_canvas_pending = true;
     }
 

@@ -9,6 +9,7 @@ use oxy_mesh::{TriMesh, primitives};
 use oxy_pattern::Hit;
 use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
 
+use crate::canvas_tools::{ToolState, View};
 use crate::project_ui::{PendingAction, ProjectUi};
 use crate::{sample, view_pane::ViewPane};
 
@@ -23,14 +24,6 @@ struct Gpu {
     pane2d: ViewPane,
 }
 
-/// What a primary-button drag on the 2D canvas is doing.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum CanvasDrag {
-    Pan,
-    Pieces(Vec<oxy_pattern::PieceId>),
-    Vertices(Vec<oxy_pattern::VertexId>),
-}
-
 struct LoadedModel {
     name: String,
     handle: MeshHandle,
@@ -43,12 +36,12 @@ pub struct OxyApp {
     pub(crate) files: ProjectUi,
     gpu: Gpu,
     camera3d: OrbitCamera,
-    camera2d: Camera2d,
+    pub(crate) camera2d: Camera2d,
     model: Option<LoadedModel>,
     pub(crate) doc: Document,
     /// The canvas shapes need rebuilding from the document.
     pub(crate) canvas_dirty: bool,
-    pub(crate) canvas_drag: Option<CanvasDrag>,
+    pub(crate) tools: ToolState,
     /// Frame the 2D canvas on its first layout (its size is unknown before).
     pub(crate) frame_canvas_pending: bool,
     pub(crate) status: String,
@@ -81,7 +74,7 @@ impl OxyApp {
             model: None,
             doc: sample::sample_document(),
             canvas_dirty: true,
-            canvas_drag: None,
+            tools: ToolState::default(),
             frame_canvas_pending: true,
             status: format!("GPU: {} ({:?})", info.name, info.backend),
             show_about: false,
@@ -250,6 +243,28 @@ impl OxyApp {
                     });
                 }
                 let has_pieces = !self.doc.selection.pieces().is_empty();
+                ui.separator();
+                if ui
+                    .add_enabled(has_pieces, egui::Button::new("Rotate 90° left"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.transform_selection(std::f64::consts::FRAC_PI_2, false);
+                }
+                if ui
+                    .add_enabled(has_pieces, egui::Button::new("Rotate 90° right"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.transform_selection(-std::f64::consts::FRAC_PI_2, false);
+                }
+                if ui
+                    .add_enabled(has_pieces, egui::Button::new("Flip horizontally"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.transform_selection(0.0, true);
+                }
                 if ui
                     .add_enabled(
                         has_pieces,
@@ -358,88 +373,33 @@ impl OxyApp {
 
         let (w, h) = self.gpu.pane2d.target().size();
         let view_size = DVec2::new(f64::from(w), f64::from(h));
-        let to_screen = |pos: egui::Pos2| {
-            let local = (pos - rect.min) * ppp;
-            DVec2::new(f64::from(local.x), f64::from(local.y))
+        let view = View {
+            rect,
+            ppp,
+            camera: self.camera2d,
+            size_px: view_size,
         };
 
-        // Select tool: click selects; drag moves the piece or point under the
-        // cursor, or pans on empty canvas. Right/middle drag always pans.
-        let pick_radius = 6.0 * f64::from(ppp) / self.camera2d.pixels_per_metre;
-        let hit_at = |app: &Self, pos: egui::Pos2| {
-            let world = app.camera2d.screen_to_world(to_screen(pos), view_size);
-            app.doc.pattern().hit_test(world, pick_radius)
-        };
-        let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-        if response.clicked()
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let item = hit_at(self, pos).map(|h| self.sel_item(h));
-            match (item, additive) {
-                (Some(i), true) => {
-                    let mut s = self.doc.selection.clone();
-                    s.toggle(i);
-                    self.doc.select(s.iter());
-                }
-                (Some(i), false) => self.doc.select([i]),
-                (None, false) => self.doc.select([]),
-                (None, true) => {}
-            }
-        }
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            self.canvas_drag = Some(match hit_at(self, pos).map(|h| self.sel_item(h)) {
-                Some(SelItem::Vertex(v)) => {
-                    if !self.doc.selection.contains(SelItem::Vertex(v)) {
-                        self.doc.select([SelItem::Vertex(v)]);
-                    }
-                    CanvasDrag::Vertices(self.doc.selection.vertices())
-                }
-                Some(SelItem::Piece(p)) => {
-                    if !self.doc.selection.contains(SelItem::Piece(p)) {
-                        self.doc.select([SelItem::Piece(p)]);
-                    }
-                    CanvasDrag::Pieces(self.doc.selection.pieces())
-                }
-                _ => CanvasDrag::Pan,
-            });
-        }
-        let d = response.drag_delta() * ppp;
-        let d_screen = DVec2::new(f64::from(d.x), f64::from(d.y));
-        let d_world = DVec2::new(d_screen.x, -d_screen.y) / self.camera2d.pixels_per_metre;
-        if d != egui::Vec2::ZERO {
-            let primary = response.dragged_by(egui::PointerButton::Primary);
-            match (&self.canvas_drag, primary) {
-                (Some(CanvasDrag::Pieces(ids)), true) => {
-                    let _ = self
-                        .doc
-                        .execute(&PatternCommand::TranslatePieces(ids.clone(), d_world));
-                }
-                (Some(CanvasDrag::Vertices(ids)), true) => {
-                    let _ = self
-                        .doc
-                        .execute(&PatternCommand::MoveVertices(ids.clone(), d_world));
-                }
-                _ => self.camera2d.pan(d_screen),
-            }
-        }
-        if response.drag_stopped() {
-            self.canvas_drag = None;
-            self.doc.end_interaction();
-        }
+        self.canvas_input(ui, &response, &view);
 
         if let Some(pos) = response.hover_pos() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
-                self.camera2d
-                    .zoom_at(f64::from((scroll * 0.002).exp()), to_screen(pos), view_size);
+                let local = (pos - rect.min) * ppp;
+                self.camera2d.zoom_at(
+                    f64::from((scroll * 0.002).exp()),
+                    DVec2::new(f64::from(local.x), f64::from(local.y)),
+                    view_size,
+                );
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+            if ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none()) {
                 self.frame_canvas();
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
-            {
+            let backspace_deletes = self.tools.kind == crate::canvas_tools::ToolKind::Select;
+            if ui.input(|i| {
+                i.key_pressed(egui::Key::Delete)
+                    || (backspace_deletes && i.key_pressed(egui::Key::Backspace))
+            }) {
                 self.delete_selected();
             }
         }
@@ -455,6 +415,15 @@ impl OxyApp {
         );
         rs.queue.submit([encoder.finish()]);
         self.gpu.pane2d.paint(ui, rect);
+        // Overlays use the camera as rendered this frame.
+        let view = View {
+            rect,
+            ppp,
+            camera: self.camera2d,
+            size_px: view_size,
+        };
+        self.canvas_overlay(ui, &view);
+        self.toolbar_ui(ui, rect);
         overlay_label(ui, rect, "2D pattern");
     }
 }
@@ -469,7 +438,7 @@ impl OxyApp {
         }
     }
 
-    fn delete_selected(&mut self) {
+    pub(crate) fn delete_selected(&mut self) {
         let pieces = self.doc.selection.pieces();
         if !pieces.is_empty() {
             let _ = self.doc.execute(&PatternCommand::DeletePieces(pieces));
@@ -478,7 +447,7 @@ impl OxyApp {
 
     /// Map a hit to the item a click selects: vertices select themselves;
     /// edges and interiors select the whole piece.
-    fn sel_item(&self, hit: Hit) -> SelItem {
+    pub(crate) fn sel_item(&self, hit: Hit) -> SelItem {
         let p = self.doc.pattern();
         match hit {
             Hit::Vertex(v) => SelItem::Vertex(v),

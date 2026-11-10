@@ -45,6 +45,8 @@ pub enum PatternCommand {
     DeletePieces(Vec<PieceId>),
     RenamePiece(PieceId, String),
     SetTransform(PieceId, Transform2),
+    /// Several pieces at once (rotate/flip a selection as one undo step).
+    SetTransforms(Vec<(PieceId, Transform2)>),
     TranslatePieces(Vec<PieceId>, DVec2),
     MoveVertices(Vec<VertexId>, DVec2),
     SetEdgeShape(EdgeId, EdgeShape),
@@ -75,6 +77,7 @@ impl Command for PatternCommand {
             DeletePieces(_) => "Delete pieces",
             RenamePiece(..) => "Rename piece",
             SetTransform(..) | TranslatePieces(..) => "Move pieces",
+            SetTransforms(..) => "Transform pieces",
             MoveVertices(..) => "Move points",
             SetEdgeShape(..) => "Edit curve",
             SplitEdge(..) => "Add point",
@@ -118,6 +121,9 @@ impl Command for PatternCommand {
             DeletePieces(ids) => ids.iter().try_for_each(|&p| ops::delete_piece(rec, p)),
             RenamePiece(p, name) => ops::rename_piece(rec, *p, name),
             SetTransform(p, t) => ops::set_piece_transform(rec, *p, *t),
+            SetTransforms(list) => list
+                .iter()
+                .try_for_each(|(p, t)| ops::set_piece_transform(rec, *p, *t)),
             TranslatePieces(ids, d) => ops::translate_pieces(rec, ids, *d),
             MoveVertices(ids, d) => ops::move_vertices(rec, ids, *d),
             SetEdgeShape(e, s) => ops::set_edge_shape(rec, *e, *s),

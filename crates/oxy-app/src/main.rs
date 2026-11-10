@@ -5,6 +5,7 @@
 //! the command line) and camera navigation. See `docs/RENDERING_AND_UI.md`.
 
 mod app;
+mod canvas_tools;
 mod project_ui;
 mod sample;
 mod view_pane;
