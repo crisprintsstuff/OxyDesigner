@@ -42,6 +42,7 @@ pub struct OxyApp {
     /// The canvas shapes need rebuilding from the document.
     pub(crate) canvas_dirty: bool,
     pub(crate) tools: ToolState,
+    pub(crate) mesh_preview: crate::mesh_preview::MeshPreview,
     /// Frame the 2D canvas on its first layout (its size is unknown before).
     pub(crate) frame_canvas_pending: bool,
     pub(crate) status: String,
@@ -75,6 +76,7 @@ impl OxyApp {
             doc: sample::sample_document(),
             canvas_dirty: true,
             tools: ToolState::default(),
+            mesh_preview: Default::default(),
             frame_canvas_pending: true,
             status: format!("GPU: {} ({:?})", info.name, info.backend),
             show_about: false,
@@ -283,6 +285,7 @@ impl OxyApp {
                     self.frame_canvas();
                 }
                 ui.checkbox(&mut self.gpu.viewport.show_grid, "Ground grid");
+                ui.checkbox(&mut self.mesh_preview.enabled, "Show simulation mesh");
             });
             ui.menu_button("Help", |ui| {
                 if ui.button("About OxyDesigner").clicked() {
@@ -313,6 +316,20 @@ impl OxyApp {
                     String::new()
                 }
             ));
+            if self.mesh_preview.enabled {
+                let (v, t, angle, failed) = self.mesh_preview.stats();
+                ui.separator();
+                ui.label(format!(
+                    "mesh: {v} vertices, {t} triangles, min angle {angle:.1}°"
+                ))
+                .on_hover_text("Simulation mesh at each piece's particle distance");
+                if failed > 0 {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 150, 60),
+                        format!("{failed} pieces could not be meshed"),
+                    );
+                }
+            }
             ui.separator();
             ui.label(&self.status);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -422,6 +439,8 @@ impl OxyApp {
             camera: self.camera2d,
             size_px: view_size,
         };
+        self.update_mesh_preview();
+        self.draw_mesh_preview(&ui.painter().with_clip_rect(rect), &view);
         self.canvas_overlay(ui, &view);
         self.toolbar_ui(ui, rect);
         overlay_label(ui, rect, "2D pattern");
@@ -462,9 +481,11 @@ impl OxyApp {
     fn sync_canvas(&mut self) {
         for event in self.doc.drain_events() {
             match event {
-                DocEvent::PatternChanged(_) | DocEvent::SelectionChanged => {
-                    self.canvas_dirty = true
+                DocEvent::PatternChanged(changes) => {
+                    self.mesh_preview.invalidate(&changes.pieces);
+                    self.canvas_dirty = true;
                 }
+                DocEvent::SelectionChanged => self.canvas_dirty = true,
             }
         }
         if !self.canvas_dirty {

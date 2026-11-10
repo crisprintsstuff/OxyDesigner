@@ -15,5 +15,9 @@ workspace = true
 [dependencies]
 oxy-math.workspace = true
 
+spade = "2.15"
+thiserror.workspace = true
+
 [dev-dependencies]
+proptest.workspace = true
 approx.workspace = true

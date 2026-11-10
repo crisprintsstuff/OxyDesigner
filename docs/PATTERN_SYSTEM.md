@@ -140,18 +140,43 @@ never handles this.
 Input: piece outline, holes, internal lines, seam sample requirements,
 particle distance `d`.
 
-1. **Boundary sampling:** flatten curves; resample every boundary edge at
-   spacing ≈ `d`. Seam-matching parameters (see SIMULATION §6) are inserted as
-   mandatory sample points. Notch/fold endpoints are also mandatory.
-2. **Constraints:** boundary polylines + internal lines are constraint edges.
-3. **CDT:** constrained Delaunay triangulation (`spade`), then Ruppert-style
-   refinement with min angle 25° and max area ≈ `√3/4 · d²`, without
-   splitting constraint edges below `d/2`.
-4. **Smoothing:** a few Lloyd/ODT iterations on interior vertices.
+1. **Boundary sampling** (`oxy_pattern::mesh`): pass only what must be there:
+   corners, notches, seam-range ends, and enough points to follow curves
+   within 0.5 mm. Refinement then splits boundary segments down to ~`d`.
+   Pre-splitting straight edges into `d`-long input segments lowers quality:
+   spade does not refine a skinny triangle whose shortest edge joins two
+   input segments that share an input vertex. That is its rule for sharp
+   input angles, but it applies the rule at any input vertex, including a
+   straight 180° sample point. Seam-matching samples across pieces
+   (SIMULATION §6) are added with P2.6.
+2. **Constraints:** the outline (and holes) are constraint loops. Internal
+   lines are added as plain vertices during refinement and constrained
+   afterwards, because spade decides inside/outside from the parity of
+   constraint crossings, which an internal line would flip.
+3. **CDT + refinement** (`oxy_mesh::region`): constrained Delaunay
+   triangulation (`spade`) refined to a 25° minimum angle with a maximum
+   triangle area of `1.3 · √3/4 · d²`. That puts the *mean* edge length near
+   `d`; single edges can reach ~1.7 `d` in flat 25° triangles. Refinement may
+   split boundary segments, and each vertex on a segment is reported with
+   its segment and position, so the pattern layer maps it back to
+   `(edge, u)`.
+4. **Smoothing:** two Laplacian passes over unconstrained vertices. A move
+   is kept only if the smallest angle among incident triangles does not
+   shrink, measured as `sin θ_min = 2·area / (b·c)` with `b`, `c` the two
+   longest edges (no trigonometry). Smoothing therefore never lowers the
+   mesh's minimum angle. An earlier score (`area / Σ edge²`) could, and
+   pulled rare triangles to ~24.9°.
+
+**Quality guarantee (tested):** minimum angle ≥ 25° everywhere except at
+spade's corner exceptions: triangles touching an outline corner, and
+triangles whose shortest edge joins the two outline edges meeting at a
+corner.
 5. **Mesh types:** `Triangle` (default, isotropic) and `Quad-dominant`
    (Phase 7, for export quality).
-6. **Output:** `PieceMesh { rest_pos: Vec<Vec2>, tris, boundary_map,
-   seam_sample_map, internal_line_map, uv }`.
+6. **Output:** `PieceMesh { positions, triangles, boundary: [(vertex, edge,
+   u)], lines: [(LineId, vertices)], skipped_lines, refinement_complete }`
+   with `uvs()` (rest position in metres). Internal lines that leave the
+   piece or come within `d/4` of its edge are skipped and reported.
 
 UVs: by default `uv = rest_pos` transformed by the per-piece texture transform
 (in metres → texture tiles via fabric texture size). Atlas packing for export

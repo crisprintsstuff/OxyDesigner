@@ -125,11 +125,17 @@ Conventions for every WP:
   side updates the mirror.
 
 ### P1.6 Pattern meshing (5 ew) — deps: P1.1
-- [ ] `oxy-mesh`: boundary sampling with mandatory points, CDT via `spade`,
-      refinement, smoothing, `PieceMesh` output, UV generation
-- [ ] Internal lines as constrained edges; holes
-- [ ] Mesh preview overlay in 2D
-- [ ] Benchmarks: 1 m² piece at 10 mm spacing meshes in < 30 ms
+- [x] `oxy-mesh::region`: CDT via `spade`, refinement, smoothing, segment
+      mapping of boundary vertices
+- [x] `oxy-pattern::mesh`: boundary sampling with mandatory points (corners,
+      notches, seam-range ends), `PieceMesh` with `(edge, u)` boundary map,
+      UVs
+- [x] Internal lines as constrained edges; holes supported in `oxy-mesh`
+      (pieces have no holes yet)
+- [ ] Seam-matching samples across pieces (with P2.6)
+- [x] Mesh preview overlay in 2D (View → Show simulation mesh)
+- [x] Timing check: 1 m² piece at 10 mm meshes in ~25–28 ms (release,
+      ignored test `one_square_metre_at_10mm_is_fast`)
 - **AC:** min angle ≥ 25° (except at sharp input corners); proptest:
   watertight boundary, no inverted triangles, all mandatory points present.
 
