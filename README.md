@@ -111,6 +111,7 @@ cargo xtask ci            # fmt + clippy + tests, same as CI
 cargo test --workspace
 cargo run -p oxy-app --release              # open the app
 cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
+cargo run -p oxy-app --release -- shirt.oxy # open a project
 ```
 
 In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
@@ -118,8 +119,11 @@ pans, scroll zooms, `F` frames everything. **2D canvas** — click selects a pie
 or point (Shift/Ctrl adds to the selection), dragging a piece or point moves
 it, dragging empty space or right/middle-dragging pans, scroll zooms at the
 cursor, `F` frames, `Delete` removes selected pieces. *Edit* has undo/redo
-(`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) and adds rectangle/ellipse pieces. Import meshes with *File → Import mesh…* or by
-dropping a file on the window.
+(`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) and adds rectangle/ellipse pieces.
+*File* creates, opens and saves `.oxy` projects (`Ctrl+N`, `Ctrl+O`, `Ctrl+S`,
+`Ctrl+Shift+S`). Unsaved work is autosaved every two minutes and offered back
+after a crash. Import meshes with *File → Import mesh…* or by dropping a file
+on the window (dropping a `.oxy` file opens it as a project).
 
 On Linux the app needs the usual desktop libraries at runtime (X11 or
 Wayland, `libxkbcommon`, and a Vulkan driver).

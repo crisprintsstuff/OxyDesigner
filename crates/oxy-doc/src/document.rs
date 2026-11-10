@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use oxy_pattern::{EditError, Patch, Pattern, PieceId, Recorder};
 
@@ -48,6 +49,10 @@ pub struct Document {
     /// Increments on every change; caches compare against it.
     revision: u64,
     events: Vec<DocEvent>,
+    /// File the document was last opened from or saved to.
+    path: Option<PathBuf>,
+    /// History position when last saved; `None` if that state is unreachable.
+    saved_at: Option<usize>,
 }
 
 impl Default for Document {
@@ -64,7 +69,53 @@ impl Document {
             selection: Selection::default(),
             revision: 0,
             events: Vec::new(),
+            path: None,
+            saved_at: Some(0),
         }
+    }
+
+    /// Open a `.oxy` project.
+    pub fn open(path: &Path) -> Result<Self, crate::project::ProjectError> {
+        let mut doc = Self::new(crate::project::load_from_path(path)?);
+        doc.path = Some(path.to_owned());
+        Ok(doc)
+    }
+
+    /// Save to `path` and remember it as the document's file.
+    pub fn save_as(&mut self, path: &Path) -> Result<(), crate::project::ProjectError> {
+        crate::project::save_to_path(&self.pattern, path)?;
+        self.path = Some(path.to_owned());
+        self.saved_at = Some(self.history.position());
+        Ok(())
+    }
+
+    /// Write a copy without changing the document's file or saved state
+    /// (autosave / crash recovery).
+    pub fn save_copy(&self, path: &Path) -> Result<(), crate::project::ProjectError> {
+        crate::project::save_to_path(&self.pattern, path)
+    }
+
+    /// Treat the current state as unsaved (e.g. after crash recovery).
+    pub fn mark_unsaved(&mut self) {
+        self.saved_at = None;
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Whether there are changes since the last save (or since creation).
+    /// Undoing back to the saved state counts as clean.
+    pub fn is_dirty(&self) -> bool {
+        self.saved_at != Some(self.history.position())
+    }
+
+    /// Display name: file stem, or "Untitled".
+    pub fn title(&self) -> String {
+        self.path.as_deref().and_then(Path::file_stem).map_or_else(
+            || "Untitled".to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        )
     }
 
     pub fn pattern(&self) -> &Pattern {
@@ -92,7 +143,16 @@ impl Document {
             return Ok(ChangeSet::default());
         }
         let changes = ChangeSet::from_patch(&patch);
-        self.history.push(cmd.label(), patch, cmd.merge_key());
+        let before = self.history.position();
+        let merged = self.history.push(cmd.label(), patch, cmd.merge_key());
+        // The saved state is gone if it was in the discarded redo branch, or
+        // if this change merged into the entry that ends at the saved state.
+        if self
+            .saved_at
+            .is_some_and(|s| s > before || (merged && s == before))
+        {
+            self.saved_at = None;
+        }
         self.after_change(&changes);
         Ok(changes)
     }
@@ -100,6 +160,7 @@ impl Document {
     /// Forget all undo history (e.g. after building a new document).
     pub fn clear_history(&mut self) {
         self.history.clear();
+        self.saved_at = Some(0);
     }
 
     /// End a continuous interaction (e.g. mouse release after a drag), so

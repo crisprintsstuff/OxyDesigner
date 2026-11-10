@@ -93,9 +93,12 @@ Conventions for every WP:
   document (structural equality); redo-all yields the final one.
 
 ### P1.3 Project I/O (2 ew) — deps: P1.2
-- [ ] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json, assets
-- [ ] Versioning + migration scaffold, golden files
-- [ ] Autosave + recovery
+- [x] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json
+- [ ] Asset entries (textures, avatars) — with Phases 3–4
+- [x] Versioning + migration scaffold, golden files
+- [x] Autosave + recovery
+- [x] App: New/Open/Save/Save As, unsaved-changes prompt, title with
+      unsaved marker, open `.oxy` from the command line or by drag and drop
 - **AC:** round-trip equality; loading a corrupted file returns an error, never panics (fuzzed).
 
 ### P1.4 2D canvas interaction (6 ew) — deps: P0.3, P1.2

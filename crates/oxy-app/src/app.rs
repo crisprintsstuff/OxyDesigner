@@ -9,6 +9,7 @@ use oxy_mesh::{TriMesh, primitives};
 use oxy_pattern::Hit;
 use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
 
+use crate::project_ui::{PendingAction, ProjectUi};
 use crate::{sample, view_pane::ViewPane};
 
 /// Linear-space colour for imported or placeholder avatars.
@@ -24,7 +25,7 @@ struct Gpu {
 
 /// What a primary-button drag on the 2D canvas is doing.
 #[derive(Clone, Debug, PartialEq)]
-enum CanvasDrag {
+pub(crate) enum CanvasDrag {
     Pan,
     Pieces(Vec<oxy_pattern::PieceId>),
     Vertices(Vec<oxy_pattern::VertexId>),
@@ -38,24 +39,26 @@ struct LoadedModel {
 }
 
 pub struct OxyApp {
+    pub(crate) egui_ctx: egui::Context,
+    pub(crate) files: ProjectUi,
     gpu: Gpu,
     camera3d: OrbitCamera,
     camera2d: Camera2d,
     model: Option<LoadedModel>,
-    doc: Document,
+    pub(crate) doc: Document,
     /// The canvas shapes need rebuilding from the document.
-    canvas_dirty: bool,
-    canvas_drag: Option<CanvasDrag>,
+    pub(crate) canvas_dirty: bool,
+    pub(crate) canvas_drag: Option<CanvasDrag>,
     /// Frame the 2D canvas on its first layout (its size is unknown before).
-    frame_canvas_pending: bool,
-    status: String,
+    pub(crate) frame_canvas_pending: bool,
+    pub(crate) status: String,
     show_about: bool,
 }
 
 impl OxyApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        initial_mesh: Option<PathBuf>,
+        initial_path: Option<PathBuf>,
     ) -> anyhow::Result<Self> {
         let rs = cc
             .wgpu_render_state
@@ -65,6 +68,8 @@ impl OxyApp {
         tracing::info!(adapter = %info.name, backend = ?info.backend, "GPU initialised");
 
         let mut app = Self {
+            egui_ctx: cc.egui_ctx.clone(),
+            files: ProjectUi::new(),
             gpu: Gpu {
                 viewport: Viewport3d::new(&rs.device),
                 canvas: Canvas2d::new(&rs.device),
@@ -86,8 +91,12 @@ impl OxyApp {
             "Placeholder figure".into(),
             &primitives::placeholder_figure(),
         );
-        if let Some(path) = initial_mesh {
-            app.load_mesh(rs, &path);
+        if let Some(path) = initial_path {
+            if path.extension().and_then(|e| e.to_str()) == Some(oxy_doc::project::EXTENSION) {
+                app.open_project(&path);
+            } else {
+                app.load_mesh(rs, &path);
+            }
         }
         Ok(app)
     }
@@ -151,6 +160,35 @@ impl OxyApp {
     fn menu_bar(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
+                if ui
+                    .add(egui::Button::new("New project").shortcut_text("Ctrl+N"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.request(PendingAction::New);
+                }
+                if ui
+                    .add(egui::Button::new("Open project…").shortcut_text("Ctrl+O"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.request(PendingAction::Open(None));
+                }
+                if ui
+                    .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.save();
+                }
+                if ui
+                    .add(egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.save_as();
+                }
+                ui.separator();
                 if ui.button("Import mesh…").clicked() {
                     ui.close();
                     self.open_dialog(rs);
@@ -166,7 +204,8 @@ impl OxyApp {
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    ui.close();
+                    self.request(PendingAction::Quit);
                 }
             });
             ui.menu_button("Edit", |ui| {
@@ -547,8 +586,13 @@ impl eframe::App for OxyApp {
                 .collect()
         });
         if let Some(path) = dropped.last() {
-            self.load_mesh(&rs, path);
+            if path.extension().and_then(|e| e.to_str()) == Some(oxy_doc::project::EXTENSION) {
+                self.request(PendingAction::Open(Some(path.clone())));
+            } else {
+                self.load_mesh(&rs, path);
+            }
         }
+        self.project_ui(&ui.ctx().clone());
 
         let (undo, redo) = ui.input_mut(|i| {
             let redo = i.consume_key(

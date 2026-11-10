@@ -1,10 +1,11 @@
 //! OxyDesigner desktop application.
 //!
 //! Phase 0 shell: a window with a 3D viewport and a 2D pattern canvas side by
-//! side, mesh import (menu, drag and drop, or a path on the command line) and
-//! camera navigation. See `docs/RENDERING_AND_UI.md`.
+//! side, `.oxy` projects and mesh import (menu, drag and drop, or a path on
+//! the command line) and camera navigation. See `docs/RENDERING_AND_UI.md`.
 
 mod app;
+mod project_ui;
 mod sample;
 mod view_pane;
 
@@ -18,7 +19,7 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let initial_mesh = std::env::args_os().nth(1).map(PathBuf::from);
+    let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: eframe::egui::ViewportBuilder::default()
@@ -31,7 +32,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "OxyDesigner",
         options,
-        Box::new(move |cc| Ok(Box::new(app::OxyApp::new(cc, initial_mesh)?))),
+        Box::new(move |cc| Ok(Box::new(app::OxyApp::new(cc, initial_path)?))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start the application: {e}"))
 }

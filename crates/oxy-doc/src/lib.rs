@@ -11,6 +11,7 @@
 mod command;
 mod document;
 mod history;
+pub mod project;
 mod selection;
 
 pub use command::{Command, PatternCommand};

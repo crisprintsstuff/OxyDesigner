@@ -19,13 +19,45 @@ project.oxy
 └── thumbnail.png
 ```
 
+**Implemented today (format 1.0):** `manifest.json` and `pattern.json` only.
+The other entries arrive with the phases that need them.
+
+```json
+// manifest.json
+{
+  "format": "oxydesigner-project",
+  "format_version": { "major": 1, "minor": 0 },
+  "app_version": "0.0.1",
+  "units": "m",
+  "entries": ["pattern.json"]
+}
+```
+
+`pattern.json` is the serialised `oxy_pattern::Pattern`: one object per
+entity kind (`pieces`, `vertices`, `edges`, `lines`, `seams`), each holding
+`next` (the next unused ID) and `items` (ID → entity).
+
 Rules:
-- JSON uses `serde` with **explicit `#[serde(rename)]` field names** and
-  `deny_unknown_fields = false` for forward compatibility. Every struct has a
-  `version` where shape changes are likely.
-- `manifest.json.format_version` is a semver. A minor bump adds optional
-  fields; a major bump requires a migration. The migrations live in
-  `oxy-doc::migrate::{v1_to_v2, ...}` and have golden-file tests.
+- Unknown JSON fields and archive entries are ignored, so files from newer
+  *minor* versions open. A newer *major* version is refused with a clear
+  message.
+- `format_version` is `major.minor`. A minor bump adds optional data; a major
+  bump needs a migration step in `oxy_doc::project::migrate`, with a test that
+  opens a file saved by the older version.
+- The layout of `pattern.json` is pinned by a golden file
+  (`crates/oxy-doc/tests/golden/pattern_v1_0.json`), and a checked-in
+  `sample_v1_0.oxy` must keep opening. Run tests with `UPDATE_GOLDEN=1` to
+  accept an intentional change.
+- Every load runs `oxy_pattern::lint::validate_structure`. Dangling
+  references, open outlines and non-finite numbers are rejected as a damaged
+  file instead of being loaded. A randomised test flips bytes in valid
+  files and checks that loading never panics.
+- Saving is atomic (write `.<name>.saving` next to the target, then rename)
+  and byte-for-byte deterministic (fixed ZIP timestamps, ordered IDs).
+- Entries larger than 256 MiB uncompressed are refused (ZIP-bomb guard).
+- Autosave writes a recovery copy every 2 minutes while there are unsaved
+  changes, to `<local data dir>/oxydesigner/recovery/autosave.oxy`. The app
+  offers it on the next start and deletes it after a save or a clean exit.
 - Binary blobs are little-endian, `bytemuck`-castable arrays with a small
   header `{ magic: "OXYB", version: u16, dtype: u16, count: u32 }`.
 - Sim state stores a **mesh hash** per piece. If the pattern changed, state is
