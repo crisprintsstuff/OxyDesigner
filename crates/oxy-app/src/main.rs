@@ -6,6 +6,7 @@
 
 mod app;
 mod canvas_tools;
+mod mesh_preview;
 mod project_ui;
 mod sample;
 mod view_pane;

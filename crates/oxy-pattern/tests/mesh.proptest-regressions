@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc dae07b3574500ae38aa175ae91ae800bfce6812171111cb64da006872b2b5e08 # shrinks to radii = [0.08, 0.2087880906709412, 0.24614309086106415, 0.2155163135456751, 0.24883099958671892, 0.12012254574128536, 0.2929844890573637, 0.16357876992147727, 0.1758347831390795], jitter = [0.057091453322124446, 0.5472477128782822, 0.0, 0.560553678949357, 0.051210111717260136, 0.13883332097898493, 0.11356310135778241, 0.19481846445896375, 0.4974457413760792, 0.0], curved = [false, false, true, false, false, false, true, true, false, false], d = 0.01094423825737984

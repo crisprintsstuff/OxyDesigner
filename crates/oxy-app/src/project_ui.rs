@@ -123,6 +123,7 @@ impl OxyApp {
         self.doc.drain_events();
         self.canvas_dirty = true;
         self.tools.cancel();
+        self.mesh_preview.clear();
         self.frame_canvas_pending = true;
     }
 

@@ -9,12 +9,15 @@
 //!   split edges, sew, …) built on the recorder.
 //! - [`lint`] reports problems such as self-intersections and seam
 //!   length mismatches.
+//! - [`mesh`] triangulates pieces for simulation, mapping boundary vertices
+//!   back to pattern edges.
 //!
 //! Units: metres. Geometry is piece-local; each piece has a canvas transform.
 
 mod arena;
 mod edit;
 pub mod lint;
+pub mod mesh;
 mod model;
 pub mod ops;
 mod pattern;
