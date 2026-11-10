@@ -1,0 +1,152 @@
+use oxy_math::{Curve2, DVec2, Transform2};
+use oxy_pattern::ops::{self, EditError};
+use oxy_pattern::*;
+
+/// An undoable edit.
+pub trait Command {
+    /// Short label for the history panel ("Move points").
+    fn label(&self) -> String;
+
+    /// Make the change. On error the document is left untouched.
+    fn apply(&self, rec: &mut Recorder<'_>) -> Result<(), EditError>;
+
+    /// Commands with equal keys that run back to back merge into one undo
+    /// entry (until the interaction ends). `None` never merges.
+    fn merge_key(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The built-in pattern edits, one per [`oxy_pattern::ops`] operation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatternCommand {
+    CreatePolygon {
+        name: String,
+        points: Vec<DVec2>,
+        transform: Transform2,
+    },
+    /// Piece with per-edge shapes; `shapes[i]` runs from `points[i]` to `points[i + 1]`.
+    CreatePiece {
+        name: String,
+        points: Vec<DVec2>,
+        shapes: Vec<EdgeShape>,
+        transform: Transform2,
+    },
+    CreateRectangle {
+        name: String,
+        size: DVec2,
+        transform: Transform2,
+    },
+    CreateEllipse {
+        name: String,
+        radii: DVec2,
+        transform: Transform2,
+    },
+    DeletePieces(Vec<PieceId>),
+    RenamePiece(PieceId, String),
+    SetTransform(PieceId, Transform2),
+    TranslatePieces(Vec<PieceId>, DVec2),
+    MoveVertices(Vec<VertexId>, DVec2),
+    SetEdgeShape(EdgeId, EdgeShape),
+    SplitEdge(EdgeId, f64),
+    SetGrainAngle(PieceId, f64),
+    SetParticleDistance(PieceId, f64),
+    SetSeamAllowance(Vec<EdgeId>, Option<f64>),
+    AddNotch(EdgeId, f64),
+    AddInternalLine(PieceId, Curve2, LineKind),
+    DeleteInternalLine(LineId),
+    AddSeam {
+        side_a: Vec<SeamSegment>,
+        side_b: Vec<SeamSegment>,
+        reversed: bool,
+    },
+    DeleteSeam(SeamId),
+    ReverseSeam(SeamId),
+}
+
+impl Command for PatternCommand {
+    fn label(&self) -> String {
+        use PatternCommand::*;
+        match self {
+            CreatePolygon { .. }
+            | CreatePiece { .. }
+            | CreateRectangle { .. }
+            | CreateEllipse { .. } => "Create piece",
+            DeletePieces(_) => "Delete pieces",
+            RenamePiece(..) => "Rename piece",
+            SetTransform(..) | TranslatePieces(..) => "Move pieces",
+            MoveVertices(..) => "Move points",
+            SetEdgeShape(..) => "Edit curve",
+            SplitEdge(..) => "Add point",
+            SetGrainAngle(..) => "Set grainline",
+            SetParticleDistance(..) => "Set particle distance",
+            SetSeamAllowance(..) => "Set seam allowance",
+            AddNotch(..) => "Add notch",
+            AddInternalLine(..) => "Add internal line",
+            DeleteInternalLine(..) => "Delete internal line",
+            AddSeam { .. } => "Sew",
+            DeleteSeam(..) => "Delete seam",
+            ReverseSeam(..) => "Reverse seam",
+        }
+        .to_owned()
+    }
+
+    fn apply(&self, rec: &mut Recorder<'_>) -> Result<(), EditError> {
+        use PatternCommand::*;
+        match self {
+            CreatePolygon {
+                name,
+                points,
+                transform,
+            } => ops::create_polygon_piece(rec, name, points, *transform).map(drop),
+            CreatePiece {
+                name,
+                points,
+                shapes,
+                transform,
+            } => ops::create_piece(rec, name, points, shapes, *transform).map(drop),
+            CreateRectangle {
+                name,
+                size,
+                transform,
+            } => ops::create_rectangle(rec, name, *size, *transform).map(drop),
+            CreateEllipse {
+                name,
+                radii,
+                transform,
+            } => ops::create_ellipse(rec, name, *radii, *transform).map(drop),
+            DeletePieces(ids) => ids.iter().try_for_each(|&p| ops::delete_piece(rec, p)),
+            RenamePiece(p, name) => ops::rename_piece(rec, *p, name),
+            SetTransform(p, t) => ops::set_piece_transform(rec, *p, *t),
+            TranslatePieces(ids, d) => ops::translate_pieces(rec, ids, *d),
+            MoveVertices(ids, d) => ops::move_vertices(rec, ids, *d),
+            SetEdgeShape(e, s) => ops::set_edge_shape(rec, *e, *s),
+            SplitEdge(e, u) => ops::split_edge(rec, *e, *u).map(drop),
+            SetGrainAngle(p, a) => ops::set_grain_angle(rec, *p, *a),
+            SetParticleDistance(p, d) => ops::set_particle_distance(rec, *p, *d),
+            SetSeamAllowance(es, w) => ops::set_seam_allowance(rec, es, *w),
+            AddNotch(e, u) => ops::add_notch(rec, *e, *u),
+            AddInternalLine(p, c, k) => ops::add_internal_line(rec, *p, *c, *k).map(drop),
+            DeleteInternalLine(l) => ops::delete_internal_line(rec, *l),
+            AddSeam {
+                side_a,
+                side_b,
+                reversed,
+            } => ops::add_seam(rec, side_a.clone(), side_b.clone(), *reversed).map(drop),
+            DeleteSeam(s) => ops::delete_seam(rec, *s),
+            ReverseSeam(s) => ops::reverse_seam(rec, *s),
+        }
+    }
+
+    fn merge_key(&self) -> Option<String> {
+        use PatternCommand::*;
+        // Continuous drags emit many small moves of the same selection.
+        match self {
+            TranslatePieces(ids, _) => Some(format!("translate {ids:?}")),
+            MoveVertices(ids, _) => Some(format!("move {ids:?}")),
+            SetEdgeShape(e, _) => Some(format!("shape {e:?}")),
+            SetTransform(p, _) => Some(format!("transform {p:?}")),
+            _ => None,
+        }
+    }
+}

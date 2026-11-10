@@ -5,9 +5,10 @@ simulation application. You draft 2D sewing patterns, sew them together, drape
 them on a 3D avatar with a physically based cloth solver, then render, animate
 and export the result.
 
-> **Status:** Pre-alpha, Phase 0 (foundations). The app opens a window with a
-> 3D viewport and a 2D pattern canvas and can import OBJ/glTF meshes. There is
-> no pattern editing or simulation yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status:** Pre-alpha, early Phase 1. The app shows a 3D viewport (with
+> OBJ/glTF import) and a 2D pattern canvas where you can select and move
+> pieces and points, add simple pieces, and undo/redo. There is no drafting
+> toolset or simulation yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
 > affiliated with, endorsed by, or derived from the source code, binaries,
@@ -113,8 +114,11 @@ cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 ```
 
 In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
-pans, scroll zooms, `F` frames everything. **2D canvas** — drag pans, scroll
-zooms at the cursor, `F` frames. Import meshes with *File → Import mesh…* or by
+pans, scroll zooms, `F` frames everything. **2D canvas** — click selects a piece
+or point (Shift/Ctrl adds to the selection), dragging a piece or point moves
+it, dragging empty space or right/middle-dragging pans, scroll zooms at the
+cursor, `F` frames, `Delete` removes selected pieces. *Edit* has undo/redo
+(`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) and adds rectangle/ellipse pieces. Import meshes with *File → Import mesh…* or by
 dropping a file on the window.
 
 On Linux the app needs the usual desktop libraries at runtime (X11 or

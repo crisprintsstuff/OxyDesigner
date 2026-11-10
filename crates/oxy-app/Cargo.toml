@@ -23,3 +23,5 @@ rfd.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+oxy-pattern.workspace = true
+oxy-doc.workspace = true

@@ -32,7 +32,7 @@ Conventions for every WP:
 
 ### P0.2 `oxy-math` (1 ew)
 - [x] Re-export `glam`; `Aabb2/3`, `Transform2` (f64)
-- [ ] `Ray3`, `Plane`
+- [x] `Ray3`, `Plane`
 - [x] `Curve2` enum (Line, Quad, Cubic) over `kurbo`, with eval, tangent,
       arc length, `t_at_length`, split, flatten(tol), nearest point
 - [x] Polygon utilities: signed area, orientation, point-in-polygon,
@@ -71,20 +71,24 @@ Conventions for every WP:
 ## Phase 1 — 2D Pattern Editor
 
 ### P1.1 Pattern model (3 ew) — deps: P0.2
-- [ ] Types from PATTERN_SYSTEM §2 with `slotmap` IDs, serde derive
-- [ ] Query API: piece outline as `Vec<Curve2>`, edge length, point at
+- [x] Types from PATTERN_SYSTEM §2 with stable `u64` IDs (`Arena`), serde derive
+- [x] Query API: piece outline as `Vec<Curve2>`, edge length, point at
       parameter, piece area/bbox, hit testing (vertex/edge/piece) with
-      tolerance in screen space
-- [ ] Validation/linter (PATTERN_SYSTEM §10)
+      a tolerance in metres
+- [x] Validation/linter (PATTERN_SYSTEM §10)
+- [ ] Holes, grading data, mirror/clone links (with P1.5 and P5.6)
 - **AC:** 100% of public functions documented; proptest for outline validity
   after random valid edits.
 
 ### P1.2 Document & command system (3 ew) — deps: P1.1
-- [ ] `oxy-doc::Document` (pattern + scene + materials), `Command` trait,
-      `History` with merge/coalescing, `ChangeSet` and `DocEvent` bus
-- [ ] Selection model (pieces, vertices, edges, seams, internal lines)
-- [ ] Commands: create shapes, move/transform, set edge shape, split edge,
-      delete, set grain, set seam allowance, add notch
+- [x] `oxy-doc::Document` (pattern only for now; scene and materials come
+      with Phases 2–3), `Command` trait, `History` with merge/coalescing,
+      `ChangeSet` and `DocEvent` bus
+- [x] Selection model (pieces, vertices, edges, seams, internal lines)
+- [x] Commands: create shapes, move/transform, set edge shape, split edge,
+      delete, set grain, set seam allowance, add notch, internal lines, seams
+- [x] App: canvas draws the document; select, drag pieces and points,
+      delete, add rectangle/ellipse, undo/redo (menu and shortcuts)
 - **AC:** proptest: random command sequence then undo-all yields the initial
   document (structural equality); redo-all yields the final one.
 
