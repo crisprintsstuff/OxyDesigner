@@ -17,6 +17,8 @@ pub struct History {
     sealed: bool,
     /// Maximum number of undo steps kept (0 = unlimited).
     pub limit: usize,
+    /// Entries removed from the front because of `limit`.
+    dropped: usize,
 }
 
 impl History {
@@ -28,14 +30,15 @@ impl History {
         }
     }
 
-    /// Record an applied patch. Discards the redo branch.
-    pub(crate) fn push(&mut self, label: String, patch: Patch, merge_key: Option<String>) {
+    /// Record an applied patch. Discards the redo branch. Returns `true`
+    /// when the patch merged into the previous entry.
+    pub(crate) fn push(&mut self, label: String, patch: Patch, merge_key: Option<String>) -> bool {
         self.entries.truncate(self.cursor);
         if let (false, Some(key), Some(top)) = (self.sealed, &merge_key, self.entries.last_mut())
             && top.merge_key.as_ref() == Some(key)
         {
             top.patch.absorb(patch);
-            return;
+            return true;
         }
         self.entries.push(Entry {
             label,
@@ -48,7 +51,16 @@ impl History {
             let excess = self.entries.len() - self.limit;
             self.entries.drain(..excess);
             self.cursor -= excess;
+            self.dropped += excess;
         }
+        false
+    }
+
+    /// Absolute position in the edit timeline (entries applied plus entries
+    /// trimmed by the limit). Stable across trimming, so it can mark the
+    /// saved state.
+    pub fn position(&self) -> usize {
+        self.dropped + self.cursor
     }
 
     /// Stop merging into the top entry (end of a drag or interaction).
@@ -106,6 +118,7 @@ impl History {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.cursor = 0;
+        self.dropped = 0;
         self.sealed = true;
     }
 }
