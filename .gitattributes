@@ -1,0 +1,5 @@
+# Golden test files must stay byte-for-byte identical on every OS
+# (no CRLF conversion on Windows checkouts).
+crates/*/tests/golden/** -text
+# Project files are ZIP archives.
+*.oxy binary
