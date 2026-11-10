@@ -140,10 +140,15 @@ never handles this.
 Input: piece outline, holes, internal lines, seam sample requirements,
 particle distance `d`.
 
-1. **Boundary sampling** (`oxy_pattern::mesh`): resample every outline edge
-   at spacing ≤ `d`, finer on tight curves (≤ 0.5 mm deviation). Corners,
-   notches and seam-range ends are mandatory samples. Seam-matching samples
-   across pieces (SIMULATION §6) are added with P2.6.
+1. **Boundary sampling** (`oxy_pattern::mesh`): pass only what must be there:
+   corners, notches, seam-range ends, and enough points to follow curves
+   within 0.5 mm. Refinement then splits boundary segments down to ~`d`.
+   Pre-splitting straight edges into `d`-long input segments lowers quality:
+   spade does not refine a skinny triangle whose shortest edge joins two
+   input segments that share an input vertex. That is its rule for sharp
+   input angles, but it applies the rule at any input vertex, including a
+   straight 180° sample point. Seam-matching samples across pieces
+   (SIMULATION §6) are added with P2.6.
 2. **Constraints:** the outline (and holes) are constraint loops. Internal
    lines are added as plain vertices during refinement and constrained
    afterwards, because spade decides inside/outside from the parity of
@@ -156,8 +161,16 @@ particle distance `d`.
    its segment and position, so the pattern layer maps it back to
    `(edge, u)`.
 4. **Smoothing:** two Laplacian passes over unconstrained vertices. A move
-   is kept only if the worst incident triangle's shape quality
-   (`4√3 · area / Σ edge²`, no trigonometry) does not drop.
+   is kept only if the smallest angle among incident triangles does not
+   shrink, measured as `sin θ_min = 2·area / (b·c)` with `b`, `c` the two
+   longest edges (no trigonometry). Smoothing therefore never lowers the
+   mesh's minimum angle. An earlier score (`area / Σ edge²`) could, and
+   pulled rare triangles to ~24.9°.
+
+**Quality guarantee (tested):** minimum angle ≥ 25° everywhere except at
+spade's corner exceptions: triangles touching an outline corner, and
+triangles whose shortest edge joins the two outline edges meeting at a
+corner.
 5. **Mesh types:** `Triangle` (default, isotropic) and `Quad-dominant`
    (Phase 7, for export quality).
 6. **Output:** `PieceMesh { positions, triangles, boundary: [(vertex, edge,

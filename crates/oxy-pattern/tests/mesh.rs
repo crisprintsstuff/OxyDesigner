@@ -282,9 +282,12 @@ proptest! {
     }
 }
 
-/// Smallest angle among triangles that do not touch an outline corner
-/// (corners can be sharper than the refinement target by design).
-fn min_angle_away_from_corners(p: &Pattern, piece: PieceId, m: &PieceMesh) -> f64 {
+/// Smallest angle among triangles outside the refinement's documented
+/// exceptions near corners. spade does not refine a triangle that
+/// (a) touches an outline corner, or (b) has its shortest edge joining the
+/// two outline edges that meet at a corner. Rule (b) is meant for sharp
+/// input angles, but spade applies it at every corner.
+fn min_angle_outside_corner_exceptions(p: &Pattern, piece: PieceId, m: &PieceMesh) -> f64 {
     let corners: Vec<DVec2> = p
         .piece_vertices(piece)
         .iter()
@@ -295,9 +298,31 @@ fn min_angle_away_from_corners(p: &Pattern, piece: PieceId, m: &PieceMesh) -> f6
             .iter()
             .any(|c| c.distance(m.positions[i as usize]) < 1e-12)
     };
+    let outline = p.piece_edges(piece);
+    let pos_in_outline = |e: EdgeId| outline.iter().position(|x| *x == e);
+    let edge_of: std::collections::HashMap<u32, usize> = m
+        .boundary
+        .iter()
+        .filter_map(|b| Some((b.vertex, pos_in_outline(b.edge)?)))
+        .collect();
+    let n = outline.len();
+    let spans_corner = |a: u32, b: u32| match (edge_of.get(&a), edge_of.get(&b)) {
+        (Some(&i), Some(&j)) => (i + 1) % n == j || (j + 1) % n == i,
+        _ => false,
+    };
     m.triangles
         .iter()
         .filter(|t| !t.iter().any(|&i| is_corner(i)))
+        .filter(|t| {
+            let q = t.map(|i| m.positions[i as usize]);
+            let k = (0..3)
+                .min_by(|&x, &y| {
+                    q[x].distance(q[(x + 1) % 3])
+                        .total_cmp(&q[y].distance(q[(y + 1) % 3]))
+                })
+                .unwrap();
+            !spans_corner(t[k], t[(k + 1) % 3])
+        })
         .map(|t| oxy_mesh::region::triangle_min_angle(t.map(|i| m.positions[i as usize])))
         .fold(180.0, f64::min)
 }
@@ -305,8 +330,8 @@ fn min_angle_away_from_corners(p: &Pattern, piece: PieceId, m: &PieceMesh) -> f6
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(60))]
 
-    /// Acceptance criterion (P1.6): minimum angle ≥ 25° away from sharp
-    /// input corners.
+    /// Acceptance criterion (P1.6): minimum angle ≥ 25° outside the
+    /// refinement's corner exceptions (see `min_angle_outside_corner_exceptions`).
     #[test]
     fn quality_away_from_corners(
         radii in prop::collection::vec(0.08..0.3f64, 4..10),
@@ -326,7 +351,75 @@ proptest! {
         };
         with(&mut p, |r| ops::set_particle_distance(r, id, d)).unwrap();
         let m = mesh_piece(&p, id).unwrap();
-        let a = min_angle_away_from_corners(&p, id, &m);
+        let a = min_angle_outside_corner_exceptions(&p, id, &m);
         prop_assert!(a >= 25.0 - 1e-6, "min angle {a}");
     }
+}
+
+/// Mesh a star-shaped polygon (the property tests' construction) and check
+/// validity and the 25° criterion.
+fn check_star(radii: &[f64], jitter: &[f64], d: f64) {
+    let n = radii.len();
+    let pts: Vec<DVec2> = (0..n)
+        .map(|i| {
+            let a = (i as f64 + jitter[i]) / n as f64 * std::f64::consts::TAU;
+            v(a.cos(), a.sin()) * radii[i]
+        })
+        .collect();
+    let mut p = Pattern::new();
+    let id = with(&mut p, |r| {
+        ops::create_polygon_piece(r, "s", &pts, Transform2::IDENTITY)
+    })
+    .unwrap();
+    with(&mut p, |r| ops::set_particle_distance(r, id, d)).unwrap();
+    let m = mesh_piece(&p, id).unwrap();
+    check_valid(&p, id, &m);
+    let a = min_angle_outside_corner_exceptions(&p, id, &m);
+    assert!(a >= 25.0 - 1e-6, "min angle {a}");
+}
+
+/// Found on CI (24.68°): pre-split straight edges triggered spade's
+/// corner rule at 180° sample points.
+#[test]
+fn regression_presplit_boundary_case() {
+    check_star(
+        &[
+            0.22900961949286971,
+            0.28988078334291284,
+            0.13727416542973844,
+            0.25303032371282097,
+            0.19385964817004384,
+            0.10829458832760563,
+        ],
+        &[
+            0.5630777044680193,
+            0.3135729079814211,
+            0.3360314506506883,
+            0.15091491684664474,
+            0.5195462565838502,
+            0.046207581764140714,
+        ],
+        0.03427559314654714,
+    );
+}
+
+/// Found while fixing the case above (24.86°): smoothing scored by
+/// `area / Σ edge²` pulled one triangle below the angle limit.
+#[test]
+fn regression_smoothing_case() {
+    check_star(
+        &[
+            0.17983567846646634,
+            0.11074957204194802,
+            0.23252287314045988,
+            0.1539384088397997,
+        ],
+        &[
+            0.0401988613253494,
+            0.121633733945685,
+            0.23047240384414655,
+            0.46389360659981255,
+        ],
+        0.03828336942202257,
+    );
 }

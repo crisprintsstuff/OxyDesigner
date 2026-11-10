@@ -134,8 +134,8 @@ Conventions for every WP:
       (pieces have no holes yet)
 - [ ] Seam-matching samples across pieces (with P2.6)
 - [x] Mesh preview overlay in 2D (View → Show simulation mesh)
-- [x] Timing check: 1 m² piece at 10 mm meshes in ~21 ms (release, ignored
-      test `one_square_metre_at_10mm_is_fast`)
+- [x] Timing check: 1 m² piece at 10 mm meshes in ~25–28 ms (release,
+      ignored test `one_square_metre_at_10mm_is_fast`)
 - **AC:** min angle ≥ 25° (except at sharp input corners); proptest:
   watertight boundary, no inverted triangles, all mandatory points present.
 

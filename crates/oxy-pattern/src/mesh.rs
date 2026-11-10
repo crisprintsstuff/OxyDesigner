@@ -96,16 +96,26 @@ pub fn mandatory_params(pattern: &Pattern, edge: EdgeId) -> Vec<f64> {
     out
 }
 
-/// Interior sample parameters for an edge of length `len`: uniform at
-/// spacing ≤ `d` (finer on tight curves), merged with mandatory ones.
+/// Interior sample parameters for an edge: just enough to follow a curve
+/// within [`CURVE_TOLERANCE`], plus the mandatory ones. Straight edges get
+/// only their mandatory points.
+///
+/// Boundary spacing at the particle distance comes from refinement, which
+/// splits these segments as needed. Pre-splitting straight edges into
+/// `d`-long input segments hurts quality: spade leaves a skinny triangle
+/// alone when its shortest edge joins two input segments that share an
+/// input vertex (its rule for sharp input angles), and it applies that rule
+/// even where the "corner" is a straight 180° sample point.
 fn edge_params(curve: &Curve2, d: f64, mandatory: &[f64]) -> Vec<f64> {
     let len = curve.length();
     if len <= 0.0 {
         return Vec::new();
     }
-    let by_spacing = (len / d).ceil() as usize;
-    let by_curvature = curve.flatten(CURVE_TOLERANCE).len().saturating_sub(1);
-    let n = by_spacing.max(by_curvature).max(1);
+    let n = curve
+        .flatten(CURVE_TOLERANCE)
+        .len()
+        .saturating_sub(1)
+        .max(1);
     let min_gap = 0.3 * d / len;
     let mut us: Vec<f64> = (1..n)
         .map(|k| k as f64 / n as f64)

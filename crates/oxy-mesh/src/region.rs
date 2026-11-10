@@ -184,14 +184,16 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
     // makes the *average* edge come out close to `d`.
     let target_area = 1.3 * 3f64.sqrt() / 4.0 * d * d;
     let expected = (outer_area / target_area * 2.5) as usize + 1000;
-    let result = cdt.refine(
+    let params = || {
         RefinementParameters::<f64>::new()
             .with_angle_limit(AngleLimit::from_deg(opts.min_angle_deg))
             .with_max_allowed_area(target_area)
             .with_min_required_area(target_area * 1e-4)
             .with_max_additional_vertices(expected)
-            .exclude_outer_faces(true),
-    );
+            .exclude_outer_faces(true)
+    };
+    let result = cdt.refine(params());
+
     // Remember outer faces by their (sorted) vertices: constraining the
     // internal lines below only changes faces inside the region.
     let key = |mut t: [u32; 3]| {
@@ -310,20 +312,29 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
     Ok(mesh)
 }
 
-/// Shape quality without trigonometry: `4√3 · area / Σ edge²`, which is 1
-/// for an equilateral triangle, falls towards 0 as the smallest angle
-/// shrinks, and is negative for inverted triangles.
-fn shape_quality([a, b, c]: [DVec2; 3]) -> f64 {
-    let sum = (b - a).length_squared() + (c - b).length_squared() + (a - c).length_squared();
-    if sum == 0.0 {
+/// Sine of a triangle's smallest angle, without trigonometry:
+/// `sin θ_min = 2·area / (b·c)`, where `b` and `c` are the two longest
+/// edges (the smallest angle lies between them). Monotone in `θ_min` for
+/// every triangle (`θ_min ≤ 60°`), and negative when inverted.
+fn min_angle_sine([a, b, c]: [DVec2; 3]) -> f64 {
+    // Squared lengths: one square root instead of three.
+    let mut l2 = [
+        (b - a).length_squared(),
+        (c - b).length_squared(),
+        (a - c).length_squared(),
+    ];
+    l2.sort_by(f64::total_cmp);
+    let denom = (l2[1] * l2[2]).sqrt();
+    if denom == 0.0 {
         -1.0
     } else {
-        4.0 * 3f64.sqrt() * signed_area([a, b, c]) / sum
+        2.0 * signed_area([a, b, c]) / denom
     }
 }
 
 /// Laplacian smoothing of unconstrained vertices. A move is kept only if
-/// it does not invert or worsen the worst incident triangle's shape.
+/// the smallest angle among incident triangles does not get smaller, so
+/// smoothing never lowers the mesh's minimum angle (or inverts a triangle).
 fn smooth(mesh: &mut RegionMesh, fixed: &std::collections::HashSet<u32>, passes: u32) {
     let n = mesh.positions.len();
     let mut neighbours: Vec<Vec<u32>> = vec![Vec::new(); n];
@@ -353,7 +364,7 @@ fn smooth(mesh: &mut RegionMesh, fixed: &std::collections::HashSet<u32>, passes:
             let quality = |m: &RegionMesh| {
                 incident[v]
                     .iter()
-                    .map(|&ti| shape_quality(m.triangles[ti].map(|i| m.positions[i as usize])))
+                    .map(|&ti| min_angle_sine(m.triangles[ti].map(|i| m.positions[i as usize])))
                     .fold(f64::INFINITY, f64::min)
             };
             let before = quality(mesh);
