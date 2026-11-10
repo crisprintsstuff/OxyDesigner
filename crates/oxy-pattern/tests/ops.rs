@@ -270,3 +270,13 @@ fn json_roundtrip_preserves_everything() {
     let back: Pattern = serde_json::from_str(&json).unwrap();
     assert_eq!(back, p);
 }
+
+#[test]
+fn quad_through_passes_through_point() {
+    let (a, b, m) = (v(0.0, 0.0), v(1.0, 0.0), v(0.4, 0.3));
+    let EdgeShape::Quad { c } = ops::quad_through(a, b, m) else {
+        panic!()
+    };
+    let mid = Curve2::quad(a, c, b).eval(0.5);
+    assert!((mid - m).length() < 1e-12);
+}

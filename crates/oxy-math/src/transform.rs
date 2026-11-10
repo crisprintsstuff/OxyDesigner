@@ -76,6 +76,29 @@ impl Transform2 {
         }
     }
 
+    /// This transform followed by a rotation of `angle` radians about `center`.
+    #[must_use]
+    pub fn rotated_about(&self, center: DVec2, angle: f64) -> Self {
+        let r = Self::from_translation(center)
+            .then_after(&Self::from_rotation(angle))
+            .then_after(&Self::from_translation(-center));
+        r.then_after(self)
+    }
+
+    /// This transform followed by a mirror across the vertical line through `center`.
+    #[must_use]
+    pub fn mirrored_about(&self, center: DVec2) -> Self {
+        let m = Self {
+            rotation: 0.0,
+            mirrored: true,
+            translation: DVec2::ZERO,
+        };
+        Self::from_translation(center)
+            .then_after(&m)
+            .then_after(&Self::from_translation(-center))
+            .then_after(self)
+    }
+
     #[must_use]
     pub fn inverse(&self) -> Self {
         let inv = self.matrix().inverse();
@@ -124,6 +147,18 @@ mod tests {
             let comp = a.then_after(&b).apply_point(p);
             prop_assert!((seq - comp).length() < 1e-9);
         }
+    }
+
+    #[test]
+    fn rotate_and_mirror_about_a_point() {
+        let c = DVec2::new(1.0, 1.0);
+        let t = Transform2::IDENTITY.rotated_about(c, std::f64::consts::FRAC_PI_2);
+        assert!((t.apply_point(c) - c).length() < 1e-12, "centre is fixed");
+        assert!((t.apply_point(DVec2::new(2.0, 1.0)) - DVec2::new(1.0, 2.0)).length() < 1e-12);
+        let m = Transform2::from_translation(DVec2::new(0.5, 0.0)).mirrored_about(c);
+        // (0,0) -> (0.5,0) -> mirrored across x = 1 -> (1.5, 0)
+        assert!((m.apply_point(DVec2::ZERO) - DVec2::new(1.5, 0.0)).length() < 1e-12);
+        assert!(m.mirrored);
     }
 
     #[test]

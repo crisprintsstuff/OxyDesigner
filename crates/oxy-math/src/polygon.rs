@@ -107,6 +107,40 @@ pub fn polygon_self_intersects(points: &[DVec2]) -> bool {
     false
 }
 
+/// Offset an open polyline sideways by `distance`. Positive offsets go to the
+/// right of the walking direction, which is *outside* a counter-clockwise
+/// outline. Interior corners use a miter join, limited to 4× the distance so
+/// sharp corners do not spike.
+pub fn offset_polyline(points: &[DVec2], distance: f64) -> Vec<DVec2> {
+    let n = points.len();
+    if n < 2 {
+        return points.to_vec();
+    }
+    let right = |a: DVec2, b: DVec2| {
+        let d = (b - a).normalize_or_zero();
+        DVec2::new(d.y, -d.x)
+    };
+    (0..n)
+        .map(|i| {
+            let normal = match i {
+                0 => right(points[0], points[1]),
+                _ if i == n - 1 => right(points[n - 2], points[n - 1]),
+                _ => {
+                    let (n1, n2) = (
+                        right(points[i - 1], points[i]),
+                        right(points[i], points[i + 1]),
+                    );
+                    let bisector = (n1 + n2).normalize_or(n1);
+                    // Miter length 1/cos(half angle), capped.
+                    let cos_half = bisector.dot(n1).max(0.25);
+                    return points[i] + bisector * (distance / cos_half);
+                }
+            };
+            points[i] + normal * distance
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +173,24 @@ mod tests {
         let s = square();
         assert!(point_in_polygon(DVec2::new(0.5, 0.5), &s));
         assert!(!point_in_polygon(DVec2::new(1.5, 0.5), &s));
+    }
+
+    #[test]
+    fn offset_of_ccw_square_edges_goes_outside() {
+        // Bottom then right edge of a CCW unit square, offset outward by 0.1.
+        let pts = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(1.0, 0.0),
+            DVec2::new(1.0, 1.0),
+        ];
+        let off = offset_polyline(&pts, 0.1);
+        assert!((off[0] - DVec2::new(0.0, -0.1)).length() < 1e-12);
+        assert!(
+            (off[1] - DVec2::new(1.1, -0.1)).length() < 1e-12,
+            "miter corner {}",
+            off[1]
+        );
+        assert!((off[2] - DVec2::new(1.1, 1.0)).length() < 1e-12);
     }
 
     #[test]

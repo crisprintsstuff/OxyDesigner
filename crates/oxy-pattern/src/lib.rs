@@ -18,6 +18,7 @@ pub mod lint;
 mod model;
 pub mod ops;
 mod pattern;
+pub mod snap;
 
 pub use arena::{Arena, Key};
 pub use edit::{Patch, Recorder};
