@@ -50,6 +50,26 @@ impl Drape {
             .collect()
     }
 
+    /// The draped pieces as export meshes: current positions and normals,
+    /// rest positions (metres) as UVs, and each piece's fabric as material.
+    pub fn export_pieces(&self, pattern: &Pattern) -> Vec<oxy_io::obj_export::ExportPiece> {
+        self.pieces
+            .iter()
+            .enumerate()
+            .map(|(i, dp)| oxy_io::obj_export::ExportPiece {
+                name: pattern
+                    .piece(dp.piece)
+                    .map_or_else(|| format!("piece_{i}"), |p| p.name.clone()),
+                positions: self.piece_positions(i).to_vec(),
+                normals: self.world.patch_normals(dp.patch),
+                uvs: dp.mesh.uvs(),
+                triangles: self.world.patch_triangles(dp.patch),
+                material: dp.fabric.name.clone(),
+                color: dp.fabric.color,
+            })
+            .collect()
+    }
+
     /// Index into [`Drape::pieces`] and piece-local vertex of a world particle.
     pub fn locate(&self, particle: u32) -> Option<(usize, u32)> {
         self.pieces.iter().enumerate().find_map(|(i, p)| {
@@ -337,5 +357,60 @@ mod tests {
             .filter(|v| (1.0..1.35).contains(&v.y) && v.x.abs() < 0.16 && v.z.abs() < 0.09)
             .count();
         assert_eq!(inside, 0);
+    }
+
+    #[test]
+    fn export_matches_the_simulated_meshes() {
+        let doc = sample::tank_top();
+        let drape = build(
+            doc.pattern(),
+            SimSettings::default(),
+            None,
+            &BTreeMap::new(),
+        );
+        let pieces = drape.export_pieces(doc.pattern());
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0].name, "Front");
+        assert_eq!(pieces[0].material, "Cotton jersey");
+        assert_eq!(pieces[0].positions, drape.piece_positions(0));
+        assert_eq!(pieces[0].uvs.len(), pieces[0].positions.len());
+        let mut out = Vec::new();
+        oxy_io::obj_export::write_obj(&mut out, &pieces, None).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("g Back"));
+    }
+
+    /// Starter-garment metrics with and without self-collision (run with
+    /// `--release -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "prints metrics; run on demand"]
+    fn tank_top_metrics() {
+        let fig = oxy_mesh::primitives::placeholder_figure();
+        for self_collision in [false, true] {
+            let doc = sample::tank_top();
+            let body = TriangleBvh::new(&fig.positions, &fig.triangles);
+            let settings = SimSettings {
+                self_collision,
+                ..SimSettings::default()
+            };
+            let mut drape = build(doc.pattern(), settings, Some(body), &BTreeMap::new());
+            let t = std::time::Instant::now();
+            let mut stats = drape.world.step(1.0 / 60.0);
+            for _ in 0..239 {
+                stats = drape.world.step(1.0 / 60.0);
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0 / 240.0;
+            let p = drape.world.positions();
+            let lowest = p.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
+            let inside = p
+                .iter()
+                .filter(|v| (1.0..1.35).contains(&v.y) && v.x.abs() < 0.16 && v.z.abs() < 0.09)
+                .count();
+            println!(
+                "self_collision={self_collision}: {ms:.1} ms/step, seam gap {:.2} mm, lowest {lowest:.3} m, \
+                 {} self contacts, {inside} inside torso",
+                stats.max_seam_gap * 1000.0,
+                stats.self_contacts
+            );
+        }
     }
 }

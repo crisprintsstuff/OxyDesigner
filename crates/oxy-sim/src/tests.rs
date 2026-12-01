@@ -282,3 +282,107 @@ fn degenerate_input_does_not_produce_nans() {
     }
     assert!(world.positions().iter().all(|p| p.is_finite()));
 }
+
+/// Drop a sheet onto a frozen sheet 10 cm below. Returns the lowest particle
+/// of the falling sheet after 1.5 s, and the last step's stats.
+fn drop_onto_sheet(self_collision: bool) -> (f32, StepStats) {
+    let mut world = ClothWorld::new(SimSettings {
+        self_collision,
+        floor: false,
+        ..SimSettings::default()
+    });
+    let mut lower = sheet(|p| Vec3::new(p.x * 1.4, 0.5, p.y * 1.4), 10);
+    // Bigger than the falling sheet, so nothing can slide off its edge.
+    lower.rest = lower.rest.iter().map(|p| *p * 1.4).collect();
+    lower.frozen = true;
+    world.add_patch(&lower);
+    // Slightly rotated so its vertices do not line up with the lower grid.
+    let upper = sheet(
+        |p| {
+            let (s, c) = 0.3f32.sin_cos();
+            Vec3::new(p.x * c - p.y * s, 0.6, p.x * s + p.y * c)
+        },
+        12,
+    );
+    let first = world.add_patch(&upper);
+    let r = world.patches()[first];
+    let mut stats = StepStats::default();
+    for _ in 0..90 {
+        stats = world.step(1.0 / 60.0);
+        assert!(!stats.rolled_back);
+    }
+    let lowest = world.positions()
+        [r.first_particle as usize..(r.first_particle + r.particle_count) as usize]
+        .iter()
+        .map(|p| p.y)
+        .fold(f32::INFINITY, f32::min);
+    (lowest, stats)
+}
+
+#[test]
+fn cloth_lands_on_cloth_instead_of_passing_through() {
+    let (lowest, stats) = drop_onto_sheet(true);
+    assert!(stats.self_contacts > 50, "{stats:?}");
+    // Rests on top, about the self distance (4 mm) above the lower sheet.
+    assert!(lowest > 0.5 + 0.002, "fell through: lowest {lowest}");
+    assert!(
+        lowest < 0.52,
+        "should be resting on the sheet: lowest {lowest}"
+    );
+}
+
+#[test]
+fn without_self_collision_cloth_passes_through() {
+    let (lowest, stats) = drop_onto_sheet(false);
+    assert_eq!(stats.self_contacts, 0);
+    assert!(lowest < 0.45, "lowest {lowest}");
+}
+
+#[test]
+fn self_collision_waits_until_seams_close() {
+    let mut world = ClothWorld::new(SimSettings {
+        gravity: Vec3::ZERO,
+        ..SimSettings::default()
+    });
+    let n = 6;
+    let a = sheet(|p| Vec3::new(p.x, p.y + 1.0, 0.0), n);
+    let b = sheet(|p| Vec3::new(p.x + 0.6, p.y + 1.0, 0.0), n);
+    world.add_patch(&a);
+    let pb = world.add_patch(&b);
+    let off = world.patches()[pb].first_particle;
+    let row = n + 1;
+    let side = |first: u32, col: u32| -> Vec<SidePoint> {
+        (0..=n)
+            .map(|j| SidePoint {
+                particle: first + j * row + col,
+                s: j as f32 / n as f32,
+            })
+            .collect()
+    };
+    world.add_seam_links(&pair_sides(&side(0, n), &side(off, 0), false));
+    let s = world.step(1.0 / 60.0);
+    assert!(world.is_sewing());
+    assert_eq!(s.self_contacts, 0);
+    // Once sewn, the seam partners never push each other apart.
+    let mut gap = 1.0;
+    for _ in 0..120 {
+        gap = world.step(1.0 / 60.0).max_seam_gap;
+    }
+    assert!(!world.is_sewing());
+    assert!(gap < 0.005, "seam reopened by self-collision: {gap}");
+}
+
+/// Metrics for the drop scene (run with `--ignored --nocapture`, release).
+#[test]
+#[ignore = "prints metrics; run on demand"]
+fn drop_scene_metrics() {
+    for on in [false, true] {
+        let t = std::time::Instant::now();
+        let (lowest, stats) = drop_onto_sheet(on);
+        println!(
+            "self_collision={on}: lowest {lowest:.4} m, self contacts {}, {:.2} ms/step",
+            stats.self_contacts,
+            t.elapsed().as_secs_f64() * 1000.0 / 90.0
+        );
+    }
+}

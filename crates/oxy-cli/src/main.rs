@@ -1,7 +1,224 @@
-//! Headless OxyDesigner command-line tool.
+//! Headless OxyDesigner command-line tool (P2.8, started).
 //!
-//! Batch simulation and export arrive in P2.8 of `docs/IMPLEMENTATION_PLAN.md`.
+//! ```text
+//! oxy-cli drape <project.oxy | --sample> [--avatar MESH] [--seconds S]
+//!               [--export OUT.obj] [--no-self-collision]
+//! oxy-cli --version | --help
+//! ```
+//!
+//! `drape` builds the cloth from the project's pieces, arrangement, fabrics
+//! and seams, simulates it on the avatar (the placeholder figure unless
+//! `--avatar` is given), prints one line of metrics and optionally exports the
+//! result as OBJ + MTL. It is deterministic: the same inputs give the same
+//! output.
 
-fn main() {
-    println!("oxy-cli {}", env!("CARGO_PKG_VERSION"));
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Context, bail};
+use oxy_collision::TriangleBvh;
+use oxy_doc::{Document, drape};
+use oxy_sim::SimSettings;
+
+const HELP: &str = "\
+oxy-cli drape <project.oxy | --sample> [options]
+
+Simulate a project's garment on an avatar and print metrics.
+
+Options:
+  --sample             use the built-in starter garment instead of a project
+  --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: placeholder figure
+  --seconds S          simulated time (default 4)
+  --export OUT.obj     write the draped garment as OBJ + MTL
+  --no-self-collision  disable cloth–cloth collision
+  --version            print the version
+  --help               print this help
+";
+
+#[derive(Debug, Default, PartialEq)]
+struct DrapeArgs {
+    project: Option<PathBuf>,
+    sample: bool,
+    avatar: Option<PathBuf>,
+    seconds: f32,
+    export: Option<PathBuf>,
+    self_collision: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum Cmd {
+    Print(String),
+    Drape(DrapeArgs),
+}
+
+fn parse(args: &[String]) -> anyhow::Result<Cmd> {
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        return Ok(Cmd::Print(format!("oxy-cli {}", env!("CARGO_PKG_VERSION"))));
+    }
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+        return Ok(Cmd::Print(HELP.trim_end().to_owned()));
+    }
+    let mut it = args.iter();
+    match it.next().map(String::as_str) {
+        Some("drape") => {}
+        Some(other) => bail!("unknown command `{other}`\n\n{HELP}"),
+        None => unreachable!("checked above"),
+    }
+    let mut d = DrapeArgs {
+        seconds: 4.0,
+        self_collision: true,
+        ..DrapeArgs::default()
+    };
+    while let Some(a) = it.next() {
+        let mut value = |name: &str| it.next().with_context(|| format!("{name} needs a value"));
+        match a.as_str() {
+            "--sample" => d.sample = true,
+            "--avatar" => d.avatar = Some(value("--avatar")?.into()),
+            "--seconds" => {
+                let v = value("--seconds")?;
+                d.seconds = v.parse().with_context(|| format!("bad duration `{v}`"))?;
+                if !(d.seconds > 0.0 && d.seconds <= 600.0) {
+                    bail!("--seconds must be in (0, 600]");
+                }
+            }
+            "--export" => d.export = Some(value("--export")?.into()),
+            "--no-self-collision" => d.self_collision = false,
+            s if s.starts_with("--") => bail!("unknown option `{s}`"),
+            _ if d.project.is_none() => d.project = Some(a.into()),
+            _ => bail!("only one project can be given"),
+        }
+    }
+    if d.sample == d.project.is_some() {
+        bail!("give either a project file or --sample");
+    }
+    Ok(Cmd::Drape(d))
+}
+
+/// Run a drape and return the metrics line.
+fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
+    let doc = match &a.project {
+        Some(p) => Document::open(p).with_context(|| format!("opening {}", p.display()))?,
+        None => oxy_doc::sample::tank_top(),
+    };
+    let avatar = match &a.avatar {
+        Some(p) => {
+            oxy_io::import_avatar(p)
+                .with_context(|| format!("importing {}", p.display()))?
+                .0
+        }
+        None => oxy_mesh::primitives::placeholder_figure(),
+    };
+    let body = TriangleBvh::new(&avatar.positions, &avatar.triangles);
+    let settings = SimSettings {
+        self_collision: a.self_collision,
+        ..SimSettings::default()
+    };
+    let mut d = drape::build(doc.pattern(), settings, Some(body), &BTreeMap::new());
+    if d.pieces.is_empty() {
+        bail!("the pattern has no visible pieces that could be meshed");
+    }
+    let steps = (a.seconds * 60.0).round().max(1.0) as u32;
+    let start = std::time::Instant::now();
+    let mut stats = Default::default();
+    for _ in 0..steps {
+        stats = d.world.step(1.0 / 60.0);
+    }
+    let ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(steps);
+    if let Some(out) = &a.export {
+        oxy_io::obj_export::save_obj(out, &d.export_pieces(doc.pattern()))
+            .with_context(|| format!("writing {}", out.display()))?;
+    }
+    let p = d.world.positions();
+    let lowest = p.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
+    let highest = p.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max);
+    Ok(format!(
+        "pieces {} · particles {} · seam links {} · simulated {:.1} s · widest seam gap {:.2} mm · \
+         height {lowest:.3}..{highest:.3} m · body contacts {} · cloth contacts {} · {ms:.1} ms/step{}{}",
+        d.pieces.len(),
+        d.world.particle_count(),
+        d.world.seam_link_count(),
+        d.world.time(),
+        stats.max_seam_gap * 1000.0,
+        stats.contacts,
+        stats.self_contacts,
+        if d.skipped.is_empty() {
+            String::new()
+        } else {
+            format!(" · {} pieces not meshed", d.skipped.len())
+        },
+        if stats.rolled_back {
+            " · UNSTABLE (rolled back)"
+        } else {
+            ""
+        },
+    ))
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = parse(&args).and_then(|cmd| match cmd {
+        Cmd::Print(text) => Ok(text),
+        Cmd::Drape(d) => run_drape(&d),
+    });
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("oxy-cli: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn parses_drape_options() {
+        let Cmd::Drape(d) = parse(&args(
+            "drape shirt.oxy --seconds 2 --export o.obj --no-self-collision",
+        ))
+        .unwrap() else {
+            panic!("expected drape");
+        };
+        assert_eq!(d.project, Some(PathBuf::from("shirt.oxy")));
+        assert_eq!(d.seconds, 2.0);
+        assert_eq!(d.export, Some(PathBuf::from("o.obj")));
+        assert!(!d.self_collision);
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!(parse(&args("drape")).is_err());
+        assert!(parse(&args("drape a.oxy --sample")).is_err());
+        assert!(parse(&args("drape --sample --seconds -1")).is_err());
+        assert!(parse(&args("frobnicate")).is_err());
+        assert!(matches!(parse(&args("--version")).unwrap(), Cmd::Print(_)));
+    }
+
+    #[test]
+    fn drapes_and_exports_the_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("top.obj");
+        let line = run_drape(&DrapeArgs {
+            sample: true,
+            seconds: 0.25,
+            export: Some(out.clone()),
+            self_collision: true,
+            ..DrapeArgs::default()
+        })
+        .unwrap();
+        assert!(line.contains("pieces 2"), "{line}");
+        let mesh = oxy_io::import_mesh(&out).unwrap();
+        assert!(mesh.triangle_count() > 1000);
+        assert!(dir.path().join("top.mtl").exists());
+    }
 }

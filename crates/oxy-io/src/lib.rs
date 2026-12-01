@@ -1,7 +1,10 @@
 //! Import/export adapters.
 //!
-//! Phase 0 supports static mesh import from OBJ and glTF 2.0 (`.gltf`/`.glb`)
-//! into [`oxy_mesh::TriMesh`]. Other formats follow `docs/FILE_FORMATS.md`.
+//! Static mesh import from OBJ and glTF 2.0 (`.gltf`/`.glb`) into
+//! [`oxy_mesh::TriMesh`], and OBJ + MTL export of draped garments
+//! ([`obj_export`]). Other formats follow `docs/FILE_FORMATS.md`.
+
+pub mod obj_export;
 
 use std::path::Path;
 
@@ -46,6 +49,18 @@ pub fn import_mesh(path: &Path) -> Result<TriMesh, ImportError> {
     } else {
         Ok(mesh)
     }
+}
+
+/// Import an avatar: like [`import_mesh`], then rescale from centimetres when
+/// the mesh is taller than 10 m (many assets are authored in cm; no body is
+/// 10 m tall). Returns the mesh and whether it was rescaled.
+pub fn import_avatar(path: &Path) -> Result<(TriMesh, bool), ImportError> {
+    let mut mesh = import_mesh(path)?;
+    let scaled = mesh.bounds().size().max_element() > 10.0;
+    if scaled {
+        mesh.scale_translate(0.01, Vec3::ZERO);
+    }
+    Ok((mesh, scaled))
 }
 
 fn import_obj(path: &Path) -> Result<TriMesh, ImportError> {
@@ -198,6 +213,17 @@ mod tests {
         assert_eq!(m.triangle_count(), 1);
         assert_eq!(m.positions[2], Vec3::new(0.0, 3.0, 0.0));
         assert!((m.normals[0] - Vec3::Z).length() < 1e-6);
+    }
+
+    #[test]
+    fn avatars_in_centimetres_are_rescaled() {
+        let dir = tempfile::tempdir().unwrap();
+        let cm = write(&dir, "cm.obj", b"v 0 0 0\nv 50 0 0\nv 0 170 0\nf 1 2 3\n");
+        let (mesh, scaled) = import_avatar(&cm).unwrap();
+        assert!(scaled);
+        assert!((mesh.bounds().size().y - 1.7).abs() < 1e-5);
+        let m = write(&dir, "m.obj", b"v 0 0 0\nv 0.5 0 0\nv 0 1.7 0\nf 1 2 3\n");
+        assert!(!import_avatar(&m).unwrap().1);
     }
 
     #[test]

@@ -18,11 +18,18 @@
 //! - **Contacts:** particles against a static body ([`TriangleBvh`]) and the
 //!   floor (y = 0), with thickness and position-based Coulomb friction.
 //!
-//! Not yet: self-collision (P2.5), CCD, graph-coloured parallel solving,
+//! - **Self-collision:** particles against nearby cloth triangles (any
+//!   piece), keeping each particle on the side it started the substep on
+//!   (`self_collision.rs`). Off while seams are still closing.
+//!
+//! Not yet: edge–edge self-contacts, CCD, graph-coloured parallel solving,
 //! state remapping after edits (P2.9).
+
+mod self_collision;
 
 use oxy_collision::TriangleBvh;
 use oxy_math::{Mat2, Vec2, Vec3};
+use self_collision::SelfPair;
 
 /// Solver-level material, in SI units. `oxy-doc` maps fabrics onto it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,6 +192,10 @@ pub struct SimSettings {
     pub gravity_ramp: f32,
     /// Speed limit per particle, m/s (a stability guard).
     pub max_speed: f32,
+    /// Keep cloth from passing through cloth (after sewing finishes).
+    pub self_collision: bool,
+    /// Distance cloth keeps from other cloth, metres.
+    pub self_distance: f32,
 }
 
 impl Default for SimSettings {
@@ -199,6 +210,8 @@ impl Default for SimSettings {
             floor: true,
             gravity_ramp: 0.4,
             max_speed: 12.0,
+            self_collision: true,
+            self_distance: 0.004,
         }
     }
 }
@@ -231,6 +244,8 @@ struct Seam {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepStats {
     pub contacts: usize,
+    /// Cloth–cloth contacts resolved in the last substep.
+    pub self_contacts: usize,
     /// Largest remaining seam gap, metres.
     pub max_seam_gap: f32,
     pub max_speed: f32,
@@ -259,6 +274,12 @@ pub struct ClothWorld {
     /// Body triangle nearest to each particle at the last full query
     /// (`u32::MAX`: none in range).
     contact_tri: Vec<u32>,
+    /// Self-collision neighbourhoods (two hops over mesh edges and seam
+    /// links); rebuilt lazily after patches or seams are added.
+    rings: Vec<Vec<u32>>,
+    rings_stale: bool,
+    /// Self-collision candidates from the last refresh.
+    self_pairs: Vec<SelfPair>,
     pub settings: SimSettings,
     time: f32,
     /// Seconds since every seam finished closing.
@@ -277,6 +298,7 @@ impl ClothWorld {
     /// Add a patch. Returns its index. Triangles with no rest area are skipped.
     pub fn add_patch(&mut self, desc: &PatchDesc) -> usize {
         assert_eq!(desc.rest.len(), desc.positions.len());
+        self.rings_stale = true;
         let base = self.x.len() as u32;
         let first_triangle = self.tris.len() as u32;
         let material = self.materials.len() as u16;
@@ -363,6 +385,7 @@ impl ClothWorld {
     /// Sew with the given links (see [`pair_sides`]). Particle indices are
     /// world indices (patch offset added).
     pub fn add_seam_links(&mut self, links: &[SeamLink]) {
+        self.rings_stale = true;
         for &link in links {
             let target = self.x[link.b as usize].lerp(self.x[link.c as usize], link.t);
             let gap = (self.x[link.a as usize] - target).length();
@@ -510,6 +533,9 @@ impl ClothWorld {
             if sub % CONTACT_REFRESH == 0 {
                 self.refresh_contacts();
             }
+            if sub % SELF_REFRESH == 0 {
+                self.refresh_self_pairs(sewing);
+            }
             self.solve_membrane(h);
             self.solve_bending(h);
             self.solve_seams(h);
@@ -518,6 +544,7 @@ impl ClothWorld {
             // A second seam pass so friction cannot hold a seam open, then a
             // projection-only contact pass so it cannot pull cloth inside.
             self.solve_seams(h);
+            stats.self_contacts = self.solve_self();
             self.solve_contacts(false);
             self.update_velocities(h);
         }
@@ -677,6 +704,74 @@ impl ClothWorld {
         }
     }
 
+    /// Cloth–cloth candidates near each particle (off while sewing).
+    fn refresh_self_pairs(&mut self, sewing: bool) {
+        self.self_pairs.clear();
+        if !self.settings.self_collision || sewing || self.tris.is_empty() {
+            return;
+        }
+        let tris: Vec<[u32; 3]> = self.tris.iter().map(|t| t.v).collect();
+        if self.rings_stale || self.rings.len() != self.x.len() {
+            let mut edges: Vec<(u32, u32)> =
+                Vec::with_capacity(tris.len() * 3 + self.seams.len() * 2);
+            for t in &tris {
+                edges.extend([(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]);
+            }
+            for s in &self.seams {
+                edges.extend([(s.link.a, s.link.b), (s.link.a, s.link.c)]);
+            }
+            self.rings = self_collision::neighbourhoods(self.x.len(), &edges, SELF_RING_DEPTH);
+            self.rings_stale = false;
+        }
+        let active: Vec<bool> = self.inv_mass.iter().map(|w| *w > 0.0).collect();
+        // Reach covers the contact distance plus motion until the next refresh
+        // (see SELF_REFRESH).
+        let reach = 2.0 * self.settings.self_distance + 0.004;
+        self.self_pairs =
+            self_collision::find_pairs(&self.x, &self.x_prev, &tris, &active, &self.rings, reach);
+    }
+
+    /// Push particles out to `self_distance` on their side of nearby triangles.
+    fn solve_self(&mut self) -> usize {
+        let d0 = self.settings.self_distance;
+        let mut count = 0;
+        for k in 0..self.self_pairs.len() {
+            let SelfPair {
+                particle,
+                triangle,
+                side,
+            } = self.self_pairs[k];
+            let t = self.tris[triangle as usize].v;
+            let p = particle as usize;
+            let [a, b, c] = t.map(|i| self.x[i as usize]);
+            let n = (b - a).cross(c - a);
+            let len = n.length();
+            if len < 1e-12 {
+                continue;
+            }
+            let n = n / len * side;
+            let q = oxy_collision::closest_point_on_triangle(self.x[p], a, b, c);
+            let dist = (self.x[p] - q).dot(n);
+            if dist >= d0 {
+                continue;
+            }
+            let w = self_collision::barycentric(q, a, b, c);
+            let wp = self.inv_mass[p];
+            let wt = t.map(|i| self.inv_mass[i as usize]);
+            let denom = wp + (0..3).map(|j| wt[j] * w[j] * w[j]).sum::<f32>();
+            if denom <= 1e-12 {
+                continue;
+            }
+            let delta = (d0 - dist) / denom;
+            self.x[p] += n * (delta * wp);
+            for j in 0..3 {
+                self.x[t[j] as usize] -= n * (delta * wt[j] * w[j]);
+            }
+            count += 1;
+        }
+        count
+    }
+
     /// Find the nearest body triangle of every particle (broad + narrow phase).
     fn refresh_contacts(&mut self) {
         self.contact_tri.resize(self.x.len(), u32::MAX);
@@ -759,6 +854,13 @@ const CONTACT_SEARCH: f32 = 0.06;
 /// Substeps between full contact queries; in between, each particle is
 /// tested against its cached nearest triangle.
 const CONTACT_REFRESH: u32 = 3;
+/// Substeps between self-collision searches. The search reach covers the
+/// contact distance plus about 8 mm of motion (1 m/s over 5 substeps of a
+/// 1/60 s step).
+const SELF_REFRESH: u32 = 5;
+/// Hops over mesh edges and seam links within which cloth does not
+/// self-collide (see `self_collision::neighbourhoods`).
+const SELF_RING_DEPTH: usize = 2;
 
 fn triangle_area(rest: &[Vec2], a: u32, b: u32, c: u32) -> f32 {
     let (a, b, c) = (rest[a as usize], rest[b as usize], rest[c as usize]);
