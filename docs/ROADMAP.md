@@ -6,7 +6,7 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
 
 ## Current status
 
-*Last updated: 2026-12-01 (T-shirt with sleeves, N:M sewing, tilted arrangement).*
+*Last updated: 2026-12-01 (glTF export).*
 
 - **Phase 0:** done except docking, preferences and the `tracy` feature.
 - **Phase 1:** model, commands, project I/O, drafting tools, snapping and
@@ -26,7 +26,8 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
   project avatars.
 - The editor shares the Oxy family design language with OxyCharacter
   (ADR-0007).
-- **Phase 4 (started):** the draped garment exports as OBJ + MTL.
+- **Phase 4 (started):** the draped garment exports as glTF (`.glb`,
+  validated in CI) or OBJ + MTL.
 - Release packaging for Linux, Windows and macOS is in place (ADR-0008) and
   passed a manual dry run on all three platforms; no release has been tagged.
 

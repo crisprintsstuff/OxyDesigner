@@ -95,7 +95,7 @@ Companion formats (same container style, subset of entries):
 | Format | Contents | Phase |
 |--------|----------|-------|
 | OBJ (+MTL) | Garment mesh: single or thick, per-piece groups, UVs. **Implemented:** single layer, one group and material per piece, UVs = rest positions in metres, Kd from the fabric colour; `.mtl` written beside the `.obj`, both atomically | 4 |
-| glTF 2.0 / GLB | Meshes, PBR materials, textures, optional avatar, morph-target or skinned export | 4 |
+| glTF 2.0 / GLB | Meshes, PBR materials, textures, optional avatar, morph-target or skinned export. **Implemented:** `.glb`, one mesh/node/material per piece (`POSITION`, `NORMAL`, `TEXCOORD_0` = rest positions in metres with V negated, `u32` indices); double-sided metallic-roughness material with the fabric colour in linear space, roughness 0.85; passes the Khronos validator with no errors or warnings (CI) | 4 |
 | USD (`.usda`) | Meshes, materials (UsdPreviewSurface), time-sampled points for animation | 4 / 6 |
 | PC2 / MDD | Point caches for animation | 6 |
 | Alembic (`.abc`) | Animation cache, via optional bridge (feature `alembic`) | 6 (optional) |

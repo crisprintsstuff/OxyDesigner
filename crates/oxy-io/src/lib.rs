@@ -1,9 +1,11 @@
 //! Import/export adapters.
 //!
 //! Static mesh import from OBJ and glTF 2.0 (`.gltf`/`.glb`) into
-//! [`oxy_mesh::TriMesh`], and OBJ + MTL export of draped garments
-//! ([`obj_export`]). Other formats follow `docs/FILE_FORMATS.md`.
+//! [`oxy_mesh::TriMesh`], and export of draped garments as OBJ + MTL
+//! ([`obj_export`]) or glTF binary ([`glb_export`]). Other formats follow
+//! `docs/FILE_FORMATS.md`.
 
+pub mod glb_export;
 pub mod obj_export;
 
 use std::path::Path;
@@ -24,6 +26,27 @@ pub enum ImportError {
     Mesh(#[from] MeshError),
     #[error("the file contains no triangle geometry")]
     Empty,
+}
+
+/// File extensions [`export_garment`] can write.
+pub const GARMENT_EXPORT_EXTENSIONS: &[&str] = &["glb", "obj"];
+
+/// Save draped garment pieces, choosing the format by extension: `.glb`
+/// (glTF binary) or `.obj` (with a `.mtl` beside it).
+pub fn export_garment(path: &Path, pieces: &[obj_export::ExportPiece]) -> std::io::Result<()> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "glb" => glb_export::save_glb(path, pieces),
+        "obj" => obj_export::save_obj(path, pieces),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("cannot export `.{ext}`: use .glb or .obj"),
+        )),
+    }
 }
 
 /// File extensions accepted by [`import_mesh`].
