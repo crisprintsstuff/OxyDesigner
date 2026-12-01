@@ -7,7 +7,7 @@
 //!
 //! Scripted options for screenshots and headless checks:
 //! `--workspace pattern|sewing|fabric|simulate`, `--simulate`,
-//! `--select-first`, `--select-seam`, `--mesh-preview`, `--frames N`,
+//! `--sample NAME`, `--select-first`, `--select NAME`, `--select-seam`, `--mesh-preview`, `--frames N`,
 //! `--screenshot out.png` (saved after N frames, then the app quits).
 //! `--version` and `--help` print and exit without opening a window (release
 //! checks run them on machines without a GPU).
@@ -29,8 +29,12 @@ pub struct Script {
     pub workspace: Option<app::Workspace>,
     pub simulate: bool,
     pub select_first: bool,
+    /// Select the piece with this name.
+    pub select: Option<String>,
     pub select_seam: bool,
     pub mesh_preview: bool,
+    /// Starter garment to open instead of the default (`oxy_doc::sample::NAMES`).
+    pub sample: Option<String>,
     /// Frames to run before taking the screenshot.
     pub frames: u32,
     pub screenshot: Option<PathBuf>,
@@ -45,8 +49,10 @@ Options:
   --workspace NAME   pattern, sewing, fabric or simulate
   --simulate         start the cloth simulation
   --select-first     select the first piece
+  --select NAME      select the piece called NAME
   --select-seam      select the first seam
   --mesh-preview     show the simulation mesh
+  --sample NAME      start with a starter garment: t-shirt (default) or tank-top
   --frames N         frames to run before --screenshot (default 30)
   --screenshot PNG   save a screenshot after N frames, then quit
   --version          print the version and exit
@@ -97,8 +103,16 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<(Option<PathBuf>
             }
             "--simulate" => script.simulate = true,
             "--select-first" => script.select_first = true,
+            "--select" => script.select = Some(value("--select")?),
             "--select-seam" => script.select_seam = true,
             "--mesh-preview" => script.mesh_preview = true,
+            "--sample" => {
+                let v = value("--sample")?;
+                if !oxy_doc::sample::NAMES.contains(&v.as_str()) {
+                    return Err(format!("unknown sample `{v}`"));
+                }
+                script.sample = Some(v);
+            }
             "--frames" => {
                 let v = value("--frames")?;
                 script.frames = v.parse().map_err(|_| format!("bad frame count `{v}`"))?;
@@ -167,6 +181,9 @@ mod tests {
         assert!(s.simulate);
         assert_eq!(s.frames, 90);
         assert_eq!(s.screenshot, Some(PathBuf::from("a.png")));
+        let (_, s) = parse_args(args("--sample tank-top")).unwrap();
+        assert_eq!(s.sample.as_deref(), Some("tank-top"));
+        assert!(parse_args(args("--sample gown")).is_err());
     }
 
     #[test]

@@ -359,6 +359,63 @@ mod tests {
         assert_eq!(inside, 0);
     }
 
+    /// The T-shirt sews shut, hangs from the shoulders, and its sleeves end
+    /// up around the arms without anything inside the body.
+    #[test]
+    fn t_shirt_drapes_with_sleeves_on_the_arms() {
+        let doc = sample::t_shirt();
+        let fig = oxy_mesh::primitives::placeholder_figure();
+        let body = TriangleBvh::new(&fig.positions, &fig.triangles);
+        let mut drape = build(
+            doc.pattern(),
+            SimSettings::default(),
+            Some(body),
+            &BTreeMap::new(),
+        );
+        assert_eq!(drape.pieces.len(), 4);
+        assert_eq!(drape.skipped_seams, 0);
+        let mut stats = drape.world.step(1.0 / 60.0);
+        for _ in 0..210 {
+            stats = drape.world.step(1.0 / 60.0);
+            assert!(!stats.rolled_back);
+        }
+        assert!(stats.max_seam_gap < 0.01, "{stats:?}");
+        let p = drape.world.positions();
+        let lowest = p.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
+        let highest = p.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max);
+        assert!(highest > 1.4 && lowest > 0.6, "y range {lowest}..{highest}");
+        let in_torso = p
+            .iter()
+            .filter(|v| (1.0..1.35).contains(&v.y) && v.x.abs() < 0.16 && v.z.abs() < 0.09)
+            .count();
+        assert_eq!(in_torso, 0);
+        // Arm boxes: 0.08 m square, 0.6 m long, hanging 40° out from the
+        // shoulders at (±0.225, 1.41). Test in each arm's own frame.
+        let (s, c) = 40f32.to_radians().sin_cos();
+        for (i, side) in [(2usize, 1.0f32), (3, -1.0)] {
+            let mut in_arm = 0;
+            let mut near_arm = 0;
+            for v in drape.piece_positions(i) {
+                let rel = *v - oxy_math::Vec3::new(side * 0.225, 1.41, 0.0);
+                // Along the arm (downwards) and across it.
+                let along = rel.x * side * s - rel.y * c;
+                let across = rel.x * side * c + rel.y * s;
+                if (0.02..0.58).contains(&along) && across.abs() < 0.035 && rel.z.abs() < 0.035 {
+                    in_arm += 1;
+                }
+                if across.abs() < 0.2 && rel.z.abs() < 0.2 && along > -0.1 {
+                    near_arm += 1;
+                }
+            }
+            assert_eq!(in_arm, 0, "sleeve {i} has particles inside the arm");
+            let n = drape.piece_positions(i).len();
+            assert!(
+                near_arm * 10 >= n * 9,
+                "sleeve {i}: only {near_arm}/{n} near its arm"
+            );
+        }
+    }
+
     #[test]
     fn export_matches_the_simulated_meshes() {
         let doc = sample::tank_top();

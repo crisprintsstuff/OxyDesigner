@@ -115,10 +115,11 @@ pub struct Piece {
 
 /// Initial 3D placement of a piece around the avatar (`docs/SIMULATION.md` §7).
 ///
-/// The avatar stands on y = 0 facing +Z. A piece is centred on a vertical
-/// axis at (`axis.x`, `axis.y`) in the ground plane: either wrapped around a
-/// cylinder of `radius` (arc length preserved) or laid flat on the plane
-/// tangent to it. The piece's outside faces away from the axis, as seen on
+/// The avatar stands on y = 0 facing +Z. A piece is centred on an axis
+/// through (`axis.x`, `height`, `axis.y`): either wrapped around a cylinder
+/// of `radius` (arc length preserved) or laid flat on the plane tangent to
+/// it. The axis is vertical, or leans sideways by `tilt` (for limbs held
+/// away from the body). The piece's outside faces away from the axis, as seen on
 /// the 2D canvas (canvas rotation and mirroring carry over, translation does not).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -135,6 +136,15 @@ pub struct Arrangement {
     pub axis: DVec2,
     /// Wrap around the cylinder (`true`) or lie flat (`false`).
     pub wrap: bool,
+    /// Lean of the axis, radians about +Z (front to back): positive tips the
+    /// axis's lower end towards +X, as the avatar's left arm in an A-pose.
+    /// Format 1.2; written only when non-zero.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub tilt: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Default for Arrangement {
@@ -146,6 +156,7 @@ impl Default for Arrangement {
             offset: 0.0,
             axis: DVec2::ZERO,
             wrap: true,
+            tilt: 0.0,
         }
     }
 }
@@ -161,7 +172,16 @@ impl Arrangement {
             let (s, c) = self.angle.sin_cos();
             (self.radius * s + along * c, self.radius * c - along * s)
         };
-        [self.axis.x + x, self.height + q.y, self.axis.y + z]
+        // Relative to the axis centre, then leaned about +Z.
+        let (dx, dy) = self.lean(x, q.y);
+        [self.axis.x + dx, self.height + dy, self.axis.y + z]
+    }
+
+    /// Rotate `(x, y)` by `tilt` about +Z. The axis's downward direction
+    /// (0, −1) becomes (sin tilt, −cos tilt).
+    fn lean(&self, x: f64, y: f64) -> (f64, f64) {
+        let (s, c) = self.tilt.sin_cos();
+        (x * c - y * s, x * s + y * c)
     }
 
     /// Outward direction at the piece centre, `[x, y, z]`.
@@ -171,7 +191,8 @@ impl Arrangement {
         } else {
             self.angle
         };
-        [phi.sin(), 0.0, phi.cos()]
+        let (nx, ny) = self.lean(phi.sin(), 0.0);
+        [nx, ny, phi.cos()]
     }
 }
 
@@ -248,6 +269,40 @@ mod tests {
             [0.2 * phi.sin(), a.height + 0.05, 0.2 * phi.cos()]
         ));
         assert!(close(a.normal(), [0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn tilt_leans_the_axis_like_an_a_pose_arm() {
+        let arm = Arrangement {
+            tilt: 40f64.to_radians(),
+            radius: 0.07,
+            height: 1.2,
+            axis: DVec2::new(0.4, 0.0),
+            angle: std::f64::consts::FRAC_PI_2,
+            ..Arrangement::default()
+        };
+        // Down the piece = down the arm: towards +X and down.
+        let top = arm.place(DVec2::new(0.0, 0.1));
+        let bottom = arm.place(DVec2::new(0.0, -0.1));
+        let d = [bottom[0] - top[0], bottom[1] - top[1]];
+        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        assert!((d[0] / len - 40f64.to_radians().sin()).abs() < 1e-9);
+        assert!((d[1] / len + 40f64.to_radians().cos()).abs() < 1e-9);
+        // Every point stays at the radius from the leaned axis.
+        let p = arm.place(DVec2::new(0.05, 0.03));
+        let rel = [p[0] - 0.4, p[1] - 1.2, p[2]];
+        let (s, c) = 40f64.to_radians().sin_cos();
+        // Component along the axis's upward unit direction (−sin, cos, 0).
+        let along = rel[0] * -s + rel[1] * c;
+        let r2 = rel.iter().map(|v| v * v).sum::<f64>() - along * along;
+        assert!((r2.sqrt() - 0.07).abs() < 1e-9, "{}", r2.sqrt());
+        // Zero tilt is exactly the vertical placement.
+        let upright = Arrangement { tilt: 0.0, ..arm };
+        let phi = upright.angle + 0.05 / 0.07;
+        assert!(close(
+            upright.place(DVec2::new(0.05, 0.2)),
+            [0.4 + 0.07 * phi.sin(), 1.4, 0.07 * phi.cos()]
+        ));
     }
 
     #[test]

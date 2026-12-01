@@ -116,7 +116,7 @@ cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 cargo run -p oxy-app --release -- shirt.oxy # open a project
 # headless drape with metrics, exported as OBJ + MTL:
 cargo run -p oxy-cli --release -- drape shirt.oxy --avatar body.glb --seconds 4 --export shirt-draped.obj
-cargo run -p oxy-cli --release -- drape --sample
+cargo run -p oxy-cli --release -- drape --sample=t-shirt
 # headless screenshot of a workspace after 240 simulated frames:
 cargo run -p oxy-app --release -- --workspace simulate --simulate --frames 240 --screenshot out.png
 ```
@@ -126,20 +126,24 @@ The editor shares the Oxy family look with
 tabs along the top (**Pattern**, **Sewing**, **Fabric**, **Simulate**), the
 tool rail on the left, the 3D view and 2D pattern canvas in the middle, and an
 inspector (a browser card above a properties card) on the right. It starts
-with a sleeveless top sewn at the sides and shoulders on a placeholder
-figure: press **Space** to drape it.
+with a short-sleeved T-shirt (front, back and two sleeves, eight seams) on a
+placeholder figure: press **Space** to drape it.
 
 - **Pattern:** draw and edit pieces; the inspector sets each piece's name,
   particle distance, grainline, seam allowance, layer, and hidden/frozen
   state, and lists pattern checks.
 - **Sewing:** the sew tool (`S`) sews one edge to another: click an edge near
-  where the seam starts, then the matching edge near the same end. Seams are
+  where the seam starts, then the matching edge near the same end. To sew
+  several edges to several edges (an armhole on the front and back to a
+  sleeve cap), Shift-click to add edges to the side you are picking; a plain
+  click or Enter ends the side. Seams are
   drawn in colour with matching marks; the inspector shows side lengths and
   reverses or deletes seams.
 - **Fabric:** pick a preset (jersey, poplin, denim, silk, wool, chiffon,
   fleece, leather) and assign it to the selected or all pieces.
 - **Simulate:** place each piece in front of, behind or beside the avatar
-  (angle, height, distance, wrap or flat), run and pause the simulation
+  (angle, tilt, height, distance, wrap or flat; *Left arm* / *Right arm* wrap
+  a sleeve around the placeholder's arms), run and pause the simulation
   (`Space`), reset the drape, and tune substeps, sewing speed, damping,
   gravity, the floor and self-collision. In 3D, the **Grab** tool drags
   cloth while it simulates and the **Pin** tool pins or unpins cloth with a

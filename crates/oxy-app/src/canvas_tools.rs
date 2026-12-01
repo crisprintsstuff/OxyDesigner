@@ -90,7 +90,7 @@ impl ToolKind {
             Self::AddPoint => "Click on an edge to insert a point",
             Self::Bend => "Drag an edge to curve it through the cursor",
             Self::Sew => {
-                "Click an edge near where the seam starts, then the edge to sew it to (same end) · Esc cancels"
+                "Click an edge near where the seam starts, then the edge to sew it to (same end) · Shift-click adds more edges to a side · Enter ends a side · Esc cancels"
             }
         }
     }
@@ -128,6 +128,73 @@ pub enum Drag {
     },
 }
 
+/// A seam being picked with the sew tool: one or more edges per side
+/// (N:M sewing).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SewDraft {
+    pub side_a: Vec<SeamSegment>,
+    pub side_b: Vec<SeamSegment>,
+    /// Picking the second side.
+    pub on_b: bool,
+}
+
+/// What a sew-tool click did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SewStep {
+    /// Keep picking.
+    Picking,
+    /// Both sides are complete: sew them.
+    Sew(Vec<SeamSegment>, Vec<SeamSegment>),
+    /// The click was refused; the draft is unchanged.
+    Refused(&'static str),
+}
+
+impl SewDraft {
+    pub fn is_active(&self) -> bool {
+        !self.side_a.is_empty()
+    }
+
+    /// Add an edge to the side being picked. Without `extend` (Shift) the
+    /// click also finishes that side; finishing the second side sews.
+    pub fn click(&mut self, seg: SeamSegment, extend: bool) -> SewStep {
+        if self
+            .side_a
+            .iter()
+            .chain(&self.side_b)
+            .any(|g| g.edge == seg.edge)
+        {
+            return SewStep::Refused("That edge is already part of this seam");
+        }
+        if self.on_b {
+            self.side_b.push(seg);
+        } else {
+            self.side_a.push(seg);
+        }
+        if extend {
+            SewStep::Picking
+        } else {
+            self.finish_side()
+        }
+    }
+
+    /// End the side being picked (Enter).
+    pub fn finish_side(&mut self) -> SewStep {
+        if !self.on_b {
+            if !self.side_a.is_empty() {
+                self.on_b = true;
+            }
+            SewStep::Picking
+        } else if self.side_b.is_empty() {
+            SewStep::Picking
+        } else {
+            let a = std::mem::take(&mut self.side_a);
+            let b = std::mem::take(&mut self.side_b);
+            self.on_b = false;
+            SewStep::Sew(a, b)
+        }
+    }
+}
+
 /// Tool state owned by the app.
 #[derive(Debug)]
 pub struct ToolState {
@@ -144,8 +211,8 @@ pub struct ToolState {
     hover: Option<Snapped>,
     /// Edge under the cursor (select tool), for the length label.
     hover_edge: Option<EdgeId>,
-    /// First side picked by the sew tool.
-    pub sew_first: Option<SeamSegment>,
+    /// Seam being picked by the sew tool.
+    pub sew: SewDraft,
     /// Seam highlighted in the inspector.
     pub selected_seam: Option<SeamId>,
     cursor_world: DVec2,
@@ -162,7 +229,7 @@ impl Default for ToolState {
             grid_mm: 10.0,
             hover: None,
             hover_edge: None,
-            sew_first: None,
+            sew: SewDraft::default(),
             selected_seam: None,
             cursor_world: DVec2::ZERO,
         }
@@ -180,7 +247,7 @@ impl ToolState {
         self.polygon.clear();
         self.drag = None;
         self.typed.clear();
-        self.sew_first = None;
+        self.sew = SewDraft::default();
     }
 }
 
@@ -287,7 +354,7 @@ impl OxyApp {
                 if self.tools.drag.is_some()
                     || !self.tools.polygon.is_empty()
                     || !self.tools.typed.is_empty()
-                    || self.tools.sew_first.is_some()
+                    || self.tools.sew.is_active()
                 {
                     self.tools.cancel();
                 } else {
@@ -362,7 +429,7 @@ impl OxyApp {
                 }
             }
             ToolKind::Bend => self.bend_tool(response, view, cursor, origin),
-            ToolKind::Sew => self.sew_tool(response, view, cursor),
+            ToolKind::Sew => self.sew_tool(ui, response, view, cursor),
         }
 
         if response.drag_stopped() {
@@ -769,35 +836,51 @@ impl OxyApp {
         }
     }
 
-    fn sew_tool(&mut self, response: &egui::Response, view: &View, cursor: DVec2) {
-        if !response.clicked() {
-            return;
-        }
-        let Some(side) = self.sew_side_at(view, cursor) else {
-            self.status = "Click on an edge to sew".into();
+    fn sew_tool(&mut self, ui: &egui::Ui, response: &egui::Response, view: &View, cursor: DVec2) {
+        let step = if response.hovered() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            self.tools.sew.finish_side()
+        } else if response.clicked() {
+            let Some(side) = self.sew_side_at(view, cursor) else {
+                self.status = "Click on an edge to sew".into();
+                return;
+            };
+            let extend = ui.input(|i| i.modifiers.shift);
+            self.tools.sew.click(side, extend)
+        } else {
             return;
         };
-        match self.tools.sew_first.take() {
-            None => {
-                self.tools.sew_first = Some(side);
-                self.status = "Now click the edge to sew it to, near the matching end".into();
+        match step {
+            SewStep::Picking => {
+                let d = &self.tools.sew;
+                self.status = match (d.on_b, d.side_a.len(), d.side_b.len()) {
+                    (false, n, _) if n > 0 => format!(
+                        "First side: {n} edge(s) · Shift-click adds more · click or Enter to end the side"
+                    ),
+                    (true, n, 0) => format!(
+                        "First side: {n} edge(s) · now click the edge(s) to sew it to, near the matching end"
+                    ),
+                    (true, _, m) => format!(
+                        "Second side: {m} edge(s) · Shift-click adds more · click or Enter to sew"
+                    ),
+                    _ => String::new(),
+                };
             }
-            Some(first) if first.edge == side.edge => {
-                self.status = "An edge cannot be sewn to itself".into();
-            }
-            Some(first) => {
+            SewStep::Refused(why) => self.status = why.into(),
+            SewStep::Sew(side_a, side_b) => {
                 let cmd = PatternCommand::AddSeam {
-                    side_a: vec![first],
-                    side_b: vec![side],
+                    side_a: side_a.clone(),
+                    side_b: side_b.clone(),
                     reversed: false,
                 };
                 match self.doc.execute(&cmd) {
                     Ok(_) => {
                         let p = self.doc.pattern();
-                        let la = p.seam_side_length(&[first]);
-                        let lb = p.seam_side_length(&[side]);
+                        let la = p.seam_side_length(&side_a);
+                        let lb = p.seam_side_length(&side_b);
                         self.status = format!(
-                            "Sewn: {} to {} (difference {})",
+                            "Sewn {}:{}: {} to {} (difference {})",
+                            side_a.len(),
+                            side_b.len(),
                             fmt_mm(la),
                             fmt_mm(lb),
                             fmt_mm((la - lb).abs())
@@ -944,18 +1027,27 @@ impl OxyApp {
                     Stroke::new(3.0, theme::ACCENT.gamma_multiply(0.6)),
                 ));
             }
-            if let Some(first) = &self.tools.sew_first {
-                let pts = self.segment_polyline(first, view);
-                if let Some(start) = pts.first().copied() {
-                    painter.add(egui::Shape::line(pts, Stroke::new(4.0, theme::ACCENT)));
-                    painter.circle_filled(start, 5.0, theme::ACCENT);
-                    painter.extend(egui::Shape::dashed_line(
-                        &[start, view.to_screen(self.tools.cursor_world)],
-                        Stroke::new(1.2, theme::ACCENT),
-                        6.0,
-                        4.0,
-                    ));
+            // Picked sides: the first in the accent, the second in green;
+            // a dot marks where each segment starts.
+            let d = &self.tools.sew;
+            let mut last = None;
+            for (segs, color) in [(&d.side_a, theme::ACCENT), (&d.side_b, theme::GOOD)] {
+                for seg in segs {
+                    let pts = self.segment_polyline(seg, view);
+                    if let Some(start) = pts.first().copied() {
+                        painter.circle_filled(start, 5.0, color);
+                    }
+                    last = pts.last().copied().or(last);
+                    painter.add(egui::Shape::line(pts, Stroke::new(4.0, color)));
                 }
+            }
+            if let Some(end) = last {
+                painter.extend(egui::Shape::dashed_line(
+                    &[end, view.to_screen(self.tools.cursor_world)],
+                    Stroke::new(1.2, if d.on_b { theme::GOOD } else { theme::ACCENT }),
+                    6.0,
+                    4.0,
+                ));
             }
         }
     }
@@ -1180,6 +1272,55 @@ impl OxyApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seg(edge: u64) -> SeamSegment {
+        // Arena ids are opaque; build a few distinct ones through a pattern.
+        let mut p = oxy_pattern::Pattern::new();
+        let mut rec = oxy_pattern::Recorder::new(&mut p);
+        let piece =
+            ops::create_rectangle(&mut rec, "r", DVec2::new(0.1, 0.1), Transform2::IDENTITY)
+                .unwrap();
+        let edges = rec.pattern().piece_edges(piece);
+        SeamSegment::whole(edges[edge as usize])
+    }
+
+    #[test]
+    fn sew_draft_one_to_one_is_two_clicks() {
+        let mut d = SewDraft::default();
+        assert_eq!(d.click(seg(0), false), SewStep::Picking);
+        assert!(d.on_b);
+        assert_eq!(
+            d.click(seg(2), false),
+            SewStep::Sew(vec![seg(0)], vec![seg(2)])
+        );
+        assert!(!d.is_active());
+    }
+
+    #[test]
+    fn sew_draft_shift_collects_several_edges_per_side() {
+        let mut d = SewDraft::default();
+        assert_eq!(d.click(seg(0), true), SewStep::Picking);
+        assert_eq!(d.click(seg(1), false), SewStep::Picking); // ends side A with 2 edges
+        assert_eq!(d.click(seg(2), true), SewStep::Picking);
+        assert_eq!(
+            d.finish_side(),
+            SewStep::Sew(vec![seg(0), seg(1)], vec![seg(2)])
+        );
+    }
+
+    #[test]
+    fn sew_draft_refuses_reused_edges_and_empty_sides() {
+        let mut d = SewDraft::default();
+        assert_eq!(d.finish_side(), SewStep::Picking);
+        assert!(!d.on_b, "an empty first side does not end");
+        d.click(seg(0), false);
+        assert!(matches!(d.click(seg(0), false), SewStep::Refused(_)));
+        assert_eq!(
+            d.finish_side(),
+            SewStep::Picking,
+            "an empty second side does not sew"
+        );
+    }
 
     #[test]
     fn parses_lengths_and_dimensions_in_mm() {

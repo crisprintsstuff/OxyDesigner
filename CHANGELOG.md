@@ -19,6 +19,14 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 - Export the draped garment as OBJ + MTL (File → Export garment).
 - `oxy-cli drape` simulates a project (or the starter garment) on an avatar
   headlessly, prints metrics and can export the result.
+- Multi-edge (N:M) sewing in the sew tool: Shift-click adds edges to the
+  side being picked, Enter ends a side.
+- Arrangement tilt (format 1.2) and *Left arm* / *Right arm* presets, so
+  sleeves wrap around limbs held away from the body.
+- A short-sleeved T-shirt starter (now the default; `--sample tank-top` in
+  the editor, `--sample=t-shirt` in `oxy-cli drape`), with armhole seams
+  sewn N:M to the sleeve caps.
+- Editor `--select NAME` scripted option.
 - Fabric library with eight project-authored presets, assignable to pieces.
 - Per-piece 3D arrangement around the avatar (wrapped or flat).
 - A starter sleeveless top sewn at the sides and shoulders.
@@ -32,7 +40,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 
 ### Changed
 - Project format 1.1: pieces gain optional `arrangement` and `fabric`
-  fields. Files from 1.0 still open.
+  fields; format 1.2 adds the optional arrangement `tilt`. Files from 1.0
+  and 1.1 still open.
 - The editor binary is now `oxydesigner` (was `oxy-app`).
 - The placeholder figure stands in an A-pose with touching parts.
 - `tools/release/package.sh` uses installed `linuxdeploy`/`appimagetool`
