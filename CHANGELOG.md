@@ -30,3 +30,5 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   fields. Files from 1.0 still open.
 - The editor binary is now `oxydesigner` (was `oxy-app`).
 - The placeholder figure stands in an A-pose with touching parts.
+- `tools/release/package.sh` uses installed `linuxdeploy`/`appimagetool`
+  (or `LINUXDEPLOY`/`APPIMAGETOOL`) when present and downloads them otherwise.

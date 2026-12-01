@@ -80,24 +80,34 @@ package_linux() {
 
 package_appimage() {
   local name="$1"
-  local tools appdir
+  local tools appdir linuxdeploy appimagetool
   tools="$(mktemp -d)"
   appdir="$(mktemp -d)/AppDir"
-  echo "Downloading linuxdeploy and appimagetool"
-  curl -fsSL -o "$tools/linuxdeploy.AppImage" \
-    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-  curl -fsSL -o "$tools/appimagetool.AppImage" \
-    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-  chmod +x "$tools/linuxdeploy.AppImage" "$tools/appimagetool.AppImage"
-  (
-    cd "$tools"
-    sha256sum linuxdeploy.AppImage appimagetool.AppImage
-  )
+  # Use installed tools when present (LINUXDEPLOY / APPIMAGETOOL, or on
+  # PATH, e.g. a dev container); otherwise download the continuous builds.
+  linuxdeploy="${LINUXDEPLOY:-$(command -v linuxdeploy || true)}"
+  appimagetool="${APPIMAGETOOL:-$(command -v appimagetool || true)}"
+  if [[ -z "$linuxdeploy" || -z "$appimagetool" ]]; then
+    echo "Downloading linuxdeploy and appimagetool"
+    curl -fsSL -o "$tools/linuxdeploy.AppImage" \
+      https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+    curl -fsSL -o "$tools/appimagetool.AppImage" \
+      https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    chmod +x "$tools/linuxdeploy.AppImage" "$tools/appimagetool.AppImage"
+    (
+      cd "$tools"
+      sha256sum linuxdeploy.AppImage appimagetool.AppImage
+    )
+    linuxdeploy="$tools/linuxdeploy.AppImage"
+    appimagetool="$tools/appimagetool.AppImage"
+  else
+    echo "Using installed $linuxdeploy and $appimagetool"
+  fi
   export APPIMAGE_EXTRACT_AND_RUN=1
   export ARCH=x86_64
   export LDAI_NO_APPSTREAM=1
   export NO_APPSTREAM=1
-  "$tools/linuxdeploy.AppImage" --appdir "$appdir" \
+  "$linuxdeploy" --appdir "$appdir" \
     --executable "$WORK/oxydesigner" \
     --desktop-file "$ROOT/tools/release/oxydesigner.desktop" \
     --icon-file "$ROOT/tools/release/oxydesigner.png"
@@ -172,7 +182,7 @@ APPRUN
   chmod +x "$appdir/AppRun"
   local out
   out="$OUT_DIR/${name}.AppImage"
-  "$tools/appimagetool.AppImage" "$appdir" "$out"
+  "$appimagetool" "$appdir" "$out"
   chmod +x "$out"
   rm -rf "$tools" "$(dirname "$appdir")"
 }
