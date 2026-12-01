@@ -40,6 +40,8 @@ fn new_piece(name: &str, transform: Transform2) -> Piece {
         particle_distance: DEFAULT_PARTICLE_DISTANCE,
         layer: 0,
         flags: PieceFlags::default(),
+        arrangement: Arrangement::default(),
+        fabric: String::new(),
     }
 }
 
@@ -429,6 +431,45 @@ pub fn set_grain_angle(
     rec.piece_mut(piece)
         .ok_or_else(|| missing(piece))?
         .grain_angle = angle;
+    Ok(())
+}
+
+pub fn set_arrangement(
+    rec: &mut Recorder<'_>,
+    piece: PieceId,
+    arrangement: Arrangement,
+) -> Result<(), EditError> {
+    let a = arrangement;
+    let finite = [a.angle, a.height, a.radius, a.offset, a.axis.x, a.axis.y]
+        .iter()
+        .all(|v| v.is_finite());
+    if !finite || a.radius < 0.0 {
+        return Err(EditError::InvalidParameter(format!(
+            "arrangement {a:?} needs finite values and a radius ≥ 0"
+        )));
+    }
+    rec.piece_mut(piece)
+        .ok_or_else(|| missing(piece))?
+        .arrangement = arrangement;
+    Ok(())
+}
+
+pub fn set_fabric(rec: &mut Recorder<'_>, piece: PieceId, fabric: &str) -> Result<(), EditError> {
+    rec.piece_mut(piece).ok_or_else(|| missing(piece))?.fabric = fabric.to_owned();
+    Ok(())
+}
+
+pub fn set_layer(rec: &mut Recorder<'_>, piece: PieceId, layer: u8) -> Result<(), EditError> {
+    rec.piece_mut(piece).ok_or_else(|| missing(piece))?.layer = layer;
+    Ok(())
+}
+
+pub fn set_piece_flags(
+    rec: &mut Recorder<'_>,
+    piece: PieceId,
+    flags: PieceFlags,
+) -> Result<(), EditError> {
+    rec.piece_mut(piece).ok_or_else(|| missing(piece))?.flags = flags;
     Ok(())
 }
 

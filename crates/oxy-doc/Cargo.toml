@@ -15,11 +15,15 @@ workspace = true
 [dependencies]
 oxy-math.workspace = true
 oxy-pattern.workspace = true
+oxy-material.workspace = true
+oxy-sim.workspace = true
+oxy-collision.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+oxy-mesh.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

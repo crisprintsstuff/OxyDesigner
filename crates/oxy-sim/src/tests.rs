@@ -1,0 +1,284 @@
+use super::*;
+
+/// Regular grid sheet `w × h` metres with `n × m` cells, rest in the XY plane.
+fn grid(w: f32, h: f32, n: u32, m: u32) -> (Vec<Vec2>, Vec<[u32; 3]>) {
+    let mut rest = Vec::new();
+    for j in 0..=m {
+        for i in 0..=n {
+            rest.push(Vec2::new(
+                w * i as f32 / n as f32 - w / 2.0,
+                h * j as f32 / m as f32 - h / 2.0,
+            ));
+        }
+    }
+    let row = n + 1;
+    let mut tris = Vec::new();
+    for j in 0..m {
+        for i in 0..n {
+            let a = j * row + i;
+            tris.push([a, a + 1, a + row + 1]);
+            tris.push([a, a + row + 1, a + row]);
+        }
+    }
+    (rest, tris)
+}
+
+fn sheet(placed: impl Fn(Vec2) -> Vec3, n: u32) -> PatchDesc {
+    let (rest, triangles) = grid(0.5, 0.5, n, n);
+    PatchDesc {
+        positions: rest.iter().map(|p| placed(*p)).collect(),
+        rest,
+        grain_angle: 0.0,
+        triangles,
+        material: MaterialParams::default(),
+        frozen: false,
+    }
+}
+
+fn max_edge_strain(world: &ClothWorld, desc: &PatchDesc) -> f32 {
+    let x = world.positions();
+    let mut worst = 0.0f32;
+    for t in &desc.triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+            let rest = (desc.rest[a] - desc.rest[b]).length();
+            let now = (x[a] - x[b]).length();
+            worst = worst.max(now / rest - 1.0);
+        }
+    }
+    worst
+}
+
+#[test]
+fn dihedral_gradient_matches_finite_differences() {
+    let p = [
+        Vec3::new(0.3, 0.9, 0.2),
+        Vec3::new(0.6, -0.8, 0.5),
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(1.0, 0.1, -0.05),
+    ];
+    let (theta, g) = dihedral(p).unwrap();
+    assert!(theta.abs() > 0.1, "test configuration should be bent");
+    let eps = 1e-3f32;
+    for v in 0..4 {
+        for axis in 0..3 {
+            let mut plus = p;
+            let mut minus = p;
+            plus[v][axis] += eps;
+            minus[v][axis] -= eps;
+            let fd = (dihedral(plus).unwrap().0 - dihedral(minus).unwrap().0) / (2.0 * eps);
+            let an = g[v][axis];
+            assert!(
+                (fd - an).abs() < 2e-2 * (1.0 + an.abs()),
+                "vertex {v} axis {axis}: fd {fd} vs analytic {an}"
+            );
+        }
+    }
+    // Translation invariance: the gradients sum to zero.
+    let sum = g.iter().copied().sum::<Vec3>();
+    assert!(sum.length() < 1e-4, "{sum}");
+}
+
+#[test]
+fn flat_hinge_has_zero_angle() {
+    let p = [
+        Vec3::new(0.5, 1.0, 0.0),
+        Vec3::new(0.5, -1.0, 0.0),
+        Vec3::ZERO,
+        Vec3::X,
+    ];
+    let (theta, _) = dihedral(p).unwrap();
+    assert!(theta.abs() < 1e-6);
+}
+
+#[test]
+fn seam_sides_pair_both_ways() {
+    let side = |first: u32, n: u32| -> Vec<SidePoint> {
+        (0..n)
+            .map(|k| SidePoint {
+                particle: first + k,
+                s: k as f32 / (n - 1) as f32,
+            })
+            .collect()
+    };
+    // 3 points against 5 points: every point gets a link.
+    let links = pair_sides(&side(0, 3), &side(10, 5), false);
+    assert_eq!(links.len(), 8);
+    // The middle of side a lands exactly on the middle of side b.
+    let mid = links.iter().find(|l| l.a == 1).unwrap();
+    let at = if mid.t < 0.5 { mid.b } else { mid.c };
+    assert_eq!(at, 12);
+    // Reversed: the start of a meets the end of b.
+    let links = pair_sides(&side(0, 3), &side(10, 5), true);
+    let first = links.iter().find(|l| l.a == 0).unwrap();
+    assert!(first.b == 14 || first.c == 14);
+}
+
+#[test]
+fn hanging_sheet_settles_without_overstretching() {
+    let n = 12;
+    let desc = sheet(|p| Vec3::new(p.x, 1.5 + p.y, 0.0), n);
+    let mut world = ClothWorld::new(SimSettings::default());
+    world.add_patch(&desc);
+    // Pin the two top corners.
+    let top_left = n * (n + 1);
+    world.set_pinned(top_left, true);
+    world.set_pinned(top_left + n, true);
+    for _ in 0..180 {
+        let s = world.step(1.0 / 60.0);
+        assert!(!s.rolled_back);
+    }
+    let x = world.positions();
+    assert!(x.iter().all(|p| p.is_finite()));
+    // The pins hold.
+    assert!((x[top_left as usize] - Vec3::new(-0.25, 1.75, 0.0)).length() < 1e-6);
+    // The sheet hangs below the pins and has come (almost) to rest.
+    let lowest = x.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+    assert!(lowest < 1.3, "lowest {lowest}");
+    assert!(
+        world.last_stats().max_speed < 0.5,
+        "{:?}",
+        world.last_stats()
+    );
+    // Jersey is stretchy, but not rubber.
+    let strain = max_edge_strain(&world, &desc);
+    assert!(strain < 0.25, "max strain {strain}");
+}
+
+#[test]
+fn sheet_drapes_on_a_sphere_without_passing_through() {
+    let sphere = oxy_mesh::primitives::uv_sphere(0.2, 48, 24);
+    let body = oxy_collision::TriangleBvh::new(&sphere.positions, &sphere.triangles);
+    let mut world = ClothWorld::new(SimSettings::default());
+    world.set_body(Some(body));
+    let desc = sheet(|p| Vec3::new(p.x, 0.3, p.y), 16);
+    world.add_patch(&desc);
+    let mut contacts = 0;
+    for _ in 0..150 {
+        contacts = world.step(1.0 / 60.0).contacts;
+    }
+    assert!(contacts > 10, "the sheet should rest on the sphere");
+    let min_r = world
+        .positions()
+        .iter()
+        .map(|p| (*p - Vec3::new(0.0, 0.0, 0.0)).length())
+        .fold(f32::INFINITY, f32::min);
+    // Faceted sphere (48×24) sits slightly inside the analytic radius.
+    assert!(
+        min_r > 0.195,
+        "a particle went into the sphere: r = {min_r}"
+    );
+    // The edges hang down around the sphere.
+    let lowest = world
+        .positions()
+        .iter()
+        .map(|p| p.y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(lowest < 0.05, "lowest {lowest}");
+}
+
+#[test]
+fn sewing_closes_the_gap_between_two_panels() {
+    let mut world = ClothWorld::new(SimSettings {
+        gravity: Vec3::ZERO,
+        ..SimSettings::default()
+    });
+    let n = 8;
+    let a = sheet(|p| Vec3::new(p.x, p.y + 1.0, 0.0), n);
+    let b = sheet(|p| Vec3::new(p.x + 0.6, p.y + 1.0, 0.0), n);
+    world.add_patch(&a);
+    let pb = world.add_patch(&b);
+    let off = world.patches()[pb].first_particle;
+    let row = n + 1;
+    // Right edge of a (x = +0.25) to the left edge of b (x = 0.35).
+    let side = |first: u32, col: u32| -> Vec<SidePoint> {
+        (0..=n)
+            .map(|j| SidePoint {
+                particle: first + j * row + col,
+                s: j as f32 / n as f32,
+            })
+            .collect()
+    };
+    let links = pair_sides(&side(0, n), &side(off, 0), false);
+    world.add_seam_links(&links);
+    assert!(world.step(1.0 / 60.0).max_seam_gap > 0.05);
+    let mut gap = 1.0;
+    for _ in 0..120 {
+        gap = world.step(1.0 / 60.0).max_seam_gap;
+    }
+    assert!(gap < 0.005, "seam still open by {gap} m");
+}
+
+#[test]
+fn frozen_patches_and_pins_do_not_move() {
+    let mut world = ClothWorld::new(SimSettings::default());
+    let mut desc = sheet(|p| Vec3::new(p.x, 1.0 + p.y, 0.0), 4);
+    desc.frozen = true;
+    world.add_patch(&desc);
+    let before = world.positions().to_vec();
+    for _ in 0..30 {
+        world.step(1.0 / 60.0);
+    }
+    assert_eq!(world.positions(), &before[..]);
+}
+
+#[test]
+fn unpinned_particles_fall_and_pick_finds_them() {
+    let mut world = ClothWorld::new(SimSettings::default());
+    world.add_patch(&sheet(|p| Vec3::new(p.x, 1.0, p.y), 4));
+    world.set_pinned(0, true);
+    assert!(world.is_pinned(0));
+    world.set_pinned(0, false);
+    assert_eq!(world.pinned_count(), 0);
+    let i = world
+        .pick(Vec3::new(-0.25, 3.0, -0.25), Vec3::NEG_Y, 0.01)
+        .unwrap();
+    assert_eq!(i, 0);
+    world.step(1.0 / 60.0);
+    assert!(world.positions()[0].y < 1.0);
+}
+
+#[test]
+fn drag_pulls_a_particle_towards_the_target() {
+    let mut world = ClothWorld::new(SimSettings {
+        gravity: Vec3::ZERO,
+        ..SimSettings::default()
+    });
+    world.add_patch(&sheet(|p| Vec3::new(p.x, 1.0 + p.y, 0.0), 6));
+    let target = Vec3::new(0.0, 1.0, 0.4);
+    world.set_drag(Some((24, target)));
+    for _ in 0..60 {
+        world.step(1.0 / 60.0);
+    }
+    assert!((world.positions()[24] - target).length() < 0.05);
+}
+
+#[test]
+fn membrane_restores_a_stretched_patch() {
+    let mut world = ClothWorld::new(SimSettings {
+        gravity: Vec3::ZERO,
+        floor: false,
+        ..SimSettings::default()
+    });
+    // Start 30% wider than rest.
+    let desc = sheet(|p| Vec3::new(p.x * 1.3, p.y, 0.0), 6);
+    world.add_patch(&desc);
+    for _ in 0..120 {
+        world.step(1.0 / 60.0);
+    }
+    let strain = max_edge_strain(&world, &desc);
+    assert!(strain < 0.03, "residual strain {strain}");
+}
+
+#[test]
+fn degenerate_input_does_not_produce_nans() {
+    let mut world = ClothWorld::new(SimSettings::default());
+    // All particles at one point.
+    let mut desc = sheet(|_| Vec3::new(0.0, 1.0, 0.0), 3);
+    desc.grain_angle = 0.7;
+    world.add_patch(&desc);
+    for _ in 0..20 {
+        world.step(1.0 / 60.0);
+    }
+    assert!(world.positions().iter().all(|p| p.is_finite()));
+}

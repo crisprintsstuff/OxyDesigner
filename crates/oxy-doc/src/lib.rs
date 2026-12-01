@@ -10,8 +10,10 @@
 
 mod command;
 mod document;
+pub mod drape;
 mod history;
 pub mod project;
+pub mod sample;
 mod selection;
 
 pub use command::{Command, PatternCommand};

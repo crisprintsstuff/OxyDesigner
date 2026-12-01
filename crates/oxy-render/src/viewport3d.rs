@@ -218,6 +218,36 @@ impl Viewport3d {
         handle
     }
 
+    /// Replace a mesh's vertex positions and normals (same vertex count as
+    /// when it was added), e.g. a simulated garment each frame. Returns
+    /// `false` if the handle is unknown or the count differs.
+    pub fn update_vertices(
+        &mut self,
+        queue: &wgpu::Queue,
+        handle: MeshHandle,
+        positions: &[Vec3],
+        normals: &[Vec3],
+    ) -> bool {
+        let Some(m) = self.meshes.iter_mut().find(|m| m.handle == handle) else {
+            return false;
+        };
+        let count = (m.vertices.size() as usize) / size_of::<MeshVertex>();
+        if positions.len() != count || normals.len() != count {
+            return false;
+        }
+        let vertices: Vec<MeshVertex> = positions
+            .iter()
+            .zip(normals)
+            .map(|(p, n)| MeshVertex {
+                position: p.to_array(),
+                normal: n.to_array(),
+            })
+            .collect();
+        queue.write_buffer(&m.vertices, 0, bytemuck::cast_slice(&vertices));
+        m.bounds = Aabb3::from_points(positions.iter().copied());
+        true
+    }
+
     pub fn remove_mesh(&mut self, handle: MeshHandle) {
         self.meshes.retain(|m| m.handle != handle);
     }

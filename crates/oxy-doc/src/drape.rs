@@ -1,0 +1,341 @@
+//! Build a cloth simulation from a pattern (`docs/SIMULATION.md` §2, §6, §7).
+//!
+//! Each visible piece is meshed at its particle distance, placed in 3D by
+//! its [`Arrangement`](oxy_pattern::Arrangement), given its fabric, and
+//! added to an [`oxy_sim::ClothWorld`]. Seams become particle-to-point links
+//! that pull the arranged pieces together.
+
+use std::collections::BTreeMap;
+
+use oxy_collision::TriangleBvh;
+use oxy_material::Fabric;
+use oxy_math::{Aabb2, DVec2, Vec2, Vec3};
+use oxy_pattern::mesh::{PieceMesh, mesh_piece};
+use oxy_pattern::{EdgeId, Pattern, PieceId, SeamSegment};
+use oxy_sim::{ClothWorld, MaterialParams, PatchDesc, SidePoint, SimSettings, pair_sides};
+
+/// One simulated piece.
+#[derive(Clone, Debug)]
+pub struct DrapePiece {
+    pub piece: PieceId,
+    /// Patch index in the world.
+    pub patch: usize,
+    pub mesh: PieceMesh,
+    pub fabric: Fabric,
+}
+
+/// A world built from a pattern, with the mapping back to pieces.
+#[derive(Debug)]
+pub struct Drape {
+    pub world: ClothWorld,
+    pub pieces: Vec<DrapePiece>,
+    /// Pieces that could not be meshed, with the reason.
+    pub skipped: Vec<(PieceId, String)>,
+    /// Seams that were left out (a side on a hidden or unmeshed piece).
+    pub skipped_seams: usize,
+}
+
+impl Drape {
+    /// Current 3D positions of a piece (piece-mesh vertex order).
+    pub fn piece_positions(&self, index: usize) -> &[Vec3] {
+        let r = self.world.patches()[self.pieces[index].patch];
+        let start = r.first_particle as usize;
+        &self.world.positions()[start..start + r.particle_count as usize]
+    }
+
+    /// Positions of every piece, to keep their drape across a rebuild.
+    pub fn snapshot(&self) -> BTreeMap<PieceId, Vec<Vec3>> {
+        (0..self.pieces.len())
+            .map(|i| (self.pieces[i].piece, self.piece_positions(i).to_vec()))
+            .collect()
+    }
+
+    /// Index into [`Drape::pieces`] and piece-local vertex of a world particle.
+    pub fn locate(&self, particle: u32) -> Option<(usize, u32)> {
+        self.pieces.iter().enumerate().find_map(|(i, p)| {
+            let r = self.world.patches()[p.patch];
+            (particle >= r.first_particle && particle < r.first_particle + r.particle_count)
+                .then(|| (i, particle - r.first_particle))
+        })
+    }
+}
+
+/// Map a fabric onto solver units.
+pub fn material_params(f: &Fabric) -> MaterialParams {
+    MaterialParams {
+        density: f.density_kg_m2(),
+        stretch_weft: f.stretch_weft,
+        stretch_warp: f.stretch_warp,
+        shear: f.shear,
+        bend_warp: f.bend_warp_unm * 1e-6,
+        bend_weft: f.bend_weft_unm * 1e-6,
+        buckling_ratio: f.buckling_ratio,
+        friction: f.friction,
+        thickness: f.thickness_m(),
+    }
+}
+
+/// Arranged 3D positions of a meshed piece.
+pub fn arranged_positions(pattern: &Pattern, piece: PieceId, mesh: &PieceMesh) -> Vec<Vec3> {
+    let Some(p) = pattern.piece(piece) else {
+        return Vec::new();
+    };
+    // Canvas orientation (rotation + mirror) carries over; translation does not.
+    let oriented: Vec<DVec2> = mesh
+        .positions
+        .iter()
+        .map(|q| p.transform.apply_vector(*q))
+        .collect();
+    let centre = Aabb2::from_points(oriented.iter().copied()).center();
+    oriented
+        .into_iter()
+        .map(|q| {
+            let [x, y, z] = p.arrangement.place(q - centre);
+            Vec3::new(x as f32, y as f32, z as f32)
+        })
+        .collect()
+}
+
+/// Build the cloth world for `pattern`.
+///
+/// `keep` holds positions from an earlier drape; a piece whose new mesh has
+/// the same vertex count starts from them instead of its arrangement, so
+/// editing one piece does not reset the others.
+pub fn build(
+    pattern: &Pattern,
+    settings: SimSettings,
+    body: Option<TriangleBvh>,
+    keep: &BTreeMap<PieceId, Vec<Vec3>>,
+) -> Drape {
+    let mut world = ClothWorld::new(settings);
+    world.set_body(body);
+    let mut pieces = Vec::new();
+    let mut skipped = Vec::new();
+    for (id, piece) in pattern.pieces() {
+        if piece.flags.hidden {
+            continue;
+        }
+        let mesh = match mesh_piece(pattern, id) {
+            Ok(m) => m,
+            Err(e) => {
+                skipped.push((id, e.to_string()));
+                continue;
+            }
+        };
+        let fabric = oxy_material::preset_or_default(&piece.fabric);
+        let positions = match keep.get(&id) {
+            Some(k) if k.len() == mesh.positions.len() => k.clone(),
+            _ => arranged_positions(pattern, id, &mesh),
+        };
+        let patch = world.add_patch(&PatchDesc {
+            rest: mesh.positions.iter().map(|p| p.as_vec2()).collect(),
+            grain_angle: piece.grain_angle as f32,
+            positions,
+            triangles: mesh.triangles.clone(),
+            material: material_params(&fabric),
+            frozen: piece.flags.frozen,
+        });
+        pieces.push(DrapePiece {
+            piece: id,
+            patch,
+            mesh,
+            fabric,
+        });
+    }
+
+    // Per edge: (u, world particle, rest position) along the edge, sorted by u.
+    let mut edge_points: BTreeMap<EdgeId, Vec<(f64, u32, Vec2)>> = BTreeMap::new();
+    for dp in &pieces {
+        let Some(piece) = pattern.piece(dp.piece) else {
+            continue;
+        };
+        let base = world.patches()[dp.patch].first_particle;
+        let b = &dp.mesh.boundary;
+        let n = b.len();
+        for k in 0..n {
+            let bv = b[k];
+            let rest = |v: u32| dp.mesh.positions[v as usize].as_vec2();
+            edge_points
+                .entry(bv.edge)
+                .or_default()
+                .push((bv.u, base + bv.vertex, rest(bv.vertex)));
+            // The next corner closes this edge.
+            let next = b[(k + 1) % n];
+            if next.edge != bv.edge {
+                let reversed = piece
+                    .outline
+                    .iter()
+                    .find(|oe| oe.edge == bv.edge)
+                    .is_some_and(|oe| oe.reversed);
+                let end_u = if reversed { 0.0 } else { 1.0 };
+                edge_points.entry(bv.edge).or_default().push((
+                    end_u,
+                    base + next.vertex,
+                    rest(next.vertex),
+                ));
+            }
+        }
+    }
+    for list in edge_points.values_mut() {
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        list.dedup_by(|a, b| a.1 == b.1);
+    }
+
+    let mut skipped_seams = 0;
+    for (_, seam) in pattern.seams() {
+        match (
+            side_points(&seam.side_a, &edge_points),
+            side_points(&seam.side_b, &edge_points),
+        ) {
+            (Some(a), Some(b)) => world.add_seam_links(&pair_sides(&a, &b, seam.reversed)),
+            _ => skipped_seams += 1,
+        }
+    }
+
+    Drape {
+        world,
+        pieces,
+        skipped,
+        skipped_seams,
+    }
+}
+
+/// Mesh particles along a seam side, parameterised by rest arc length
+/// (summed segment by segment, so pieces' separate rest frames never mix).
+fn side_points(
+    side: &[SeamSegment],
+    edge_points: &BTreeMap<EdgeId, Vec<(f64, u32, Vec2)>>,
+) -> Option<Vec<SidePoint>> {
+    let mut out: Vec<(u32, f32)> = Vec::new();
+    let mut acc = 0.0f32;
+    for seg in side {
+        let list = edge_points.get(&seg.edge)?;
+        let (lo, hi) = (seg.u0.min(seg.u1) - 1e-6, seg.u0.max(seg.u1) + 1e-6);
+        let mut run: Vec<(u32, Vec2)> = list
+            .iter()
+            .filter(|(u, _, _)| (lo..=hi).contains(u))
+            .map(|&(_, i, r)| (i, r))
+            .collect();
+        if seg.u0 > seg.u1 {
+            run.reverse();
+        }
+        if run.len() < 2 {
+            return None;
+        }
+        for k in 0..run.len() {
+            if k > 0 {
+                acc += (run[k].1 - run[k - 1].1).length();
+            }
+            // A corner shared by consecutive segments appears once.
+            if out.last().is_some_and(|l| l.0 == run[k].0) {
+                continue;
+            }
+            out.push((run[k].0, acc));
+        }
+    }
+    let total = acc.max(1e-9);
+    Some(
+        out.into_iter()
+            .map(|(particle, s)| SidePoint {
+                particle,
+                s: s / total,
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sample;
+
+    #[test]
+    fn sample_garment_builds_with_all_seams() {
+        let doc = sample::tank_top();
+        let drape = build(
+            doc.pattern(),
+            SimSettings::default(),
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(drape.pieces.len(), 2);
+        assert!(drape.skipped.is_empty());
+        assert_eq!(drape.skipped_seams, 0);
+        assert!(drape.world.seam_link_count() > 40);
+        // Front sits in front of the body, back behind it.
+        let front = drape.piece_positions(0);
+        let back = drape.piece_positions(1);
+        let mean_z = |p: &[Vec3]| p.iter().map(|v| v.z).sum::<f32>() / p.len() as f32;
+        assert!(mean_z(front) > 0.1 && mean_z(back) < -0.1);
+    }
+
+    #[test]
+    fn hidden_pieces_are_left_out_and_their_seams_skipped() {
+        let mut doc = sample::tank_top();
+        let id = doc.pattern().pieces().next().unwrap().0;
+        let mut flags = doc.pattern().piece(id).unwrap().flags;
+        flags.hidden = true;
+        doc.execute(&crate::PatternCommand::SetFlags(id, flags))
+            .unwrap();
+        let drape = build(
+            doc.pattern(),
+            SimSettings::default(),
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(drape.pieces.len(), 1);
+        assert_eq!(drape.skipped_seams, 4);
+    }
+
+    #[test]
+    fn kept_positions_are_reused() {
+        let doc = sample::tank_top();
+        let first = build(
+            doc.pattern(),
+            SimSettings::default(),
+            None,
+            &BTreeMap::new(),
+        );
+        let mut keep = first.snapshot();
+        for v in keep.values_mut() {
+            for p in v.iter_mut() {
+                p.y += 1.0;
+            }
+        }
+        let second = build(doc.pattern(), SimSettings::default(), None, &keep);
+        assert!(
+            (second.piece_positions(0)[0].y - first.piece_positions(0)[0].y - 1.0).abs() < 1e-5
+        );
+    }
+
+    /// The starter garment sews shut and hangs on the placeholder figure.
+    #[test]
+    fn tank_top_drapes_on_the_placeholder() {
+        let doc = sample::tank_top();
+        let fig = oxy_mesh::primitives::placeholder_figure();
+        let body = TriangleBvh::new(&fig.positions, &fig.triangles);
+        let mut drape = build(
+            doc.pattern(),
+            SimSettings::default(),
+            Some(body),
+            &BTreeMap::new(),
+        );
+        let mut stats = drape.world.step(1.0 / 60.0);
+        for _ in 0..240 {
+            stats = drape.world.step(1.0 / 60.0);
+            assert!(!stats.rolled_back);
+        }
+        assert!(stats.max_seam_gap < 0.01, "{stats:?}");
+        let p = drape.world.positions();
+        let lowest = p.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
+        let highest = p.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max);
+        // It hangs from the shoulders instead of falling to the floor.
+        assert!(highest > 1.4 && lowest > 0.5, "y range {lowest}..{highest}");
+        // Nothing ends up inside the torso box (|x| < 0.17, |z| < 0.10 at chest height).
+        let inside = p
+            .iter()
+            .filter(|v| (1.0..1.35).contains(&v.y) && v.x.abs() < 0.16 && v.z.abs() < 0.09)
+            .count();
+        assert_eq!(inside, 0);
+    }
+}

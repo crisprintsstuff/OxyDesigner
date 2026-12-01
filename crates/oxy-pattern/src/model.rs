@@ -105,6 +105,74 @@ pub struct Piece {
     /// Collision layer (0 = innermost).
     pub layer: u8,
     pub flags: PieceFlags,
+    /// Where the piece starts in 3D before simulation.
+    #[serde(default)]
+    pub arrangement: Arrangement,
+    /// Fabric preset id (see `oxy_material::presets`). Empty uses the default fabric.
+    #[serde(default)]
+    pub fabric: String,
+}
+
+/// Initial 3D placement of a piece around the avatar (`docs/SIMULATION.md` §7).
+///
+/// The avatar stands on y = 0 facing +Z. A piece is centred on a vertical
+/// axis at (`axis.x`, `axis.y`) in the ground plane: either wrapped around a
+/// cylinder of `radius` (arc length preserved) or laid flat on the plane
+/// tangent to it. The piece's outside faces away from the axis, as seen on
+/// the 2D canvas (canvas rotation and mirroring carry over, translation does not).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Arrangement {
+    /// Direction from the axis, radians around +Y: 0 = front (+Z), π/2 = +X side, π = back.
+    pub angle: f64,
+    /// Height of the piece centre above the floor, metres.
+    pub height: f64,
+    /// Distance from the axis, metres.
+    pub radius: f64,
+    /// Sideways shift of the piece centre along the surface, metres.
+    pub offset: f64,
+    /// Ground-plane position (x, z) of the vertical axis, metres.
+    pub axis: DVec2,
+    /// Wrap around the cylinder (`true`) or lie flat (`false`).
+    pub wrap: bool,
+}
+
+impl Default for Arrangement {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            height: 1.1,
+            radius: 0.25,
+            offset: 0.0,
+            axis: DVec2::ZERO,
+            wrap: true,
+        }
+    }
+}
+
+impl Arrangement {
+    /// Map a centred piece point (x right, y up, metres) to 3D `[x, y, z]`.
+    pub fn place(&self, q: DVec2) -> [f64; 3] {
+        let along = q.x + self.offset;
+        let (x, z) = if self.wrap && self.radius > 1e-6 {
+            let phi = self.angle + along / self.radius;
+            (self.radius * phi.sin(), self.radius * phi.cos())
+        } else {
+            let (s, c) = self.angle.sin_cos();
+            (self.radius * s + along * c, self.radius * c - along * s)
+        };
+        [self.axis.x + x, self.height + q.y, self.axis.y + z]
+    }
+
+    /// Outward direction at the piece centre, `[x, y, z]`.
+    pub fn normal(&self) -> [f64; 3] {
+        let phi = if self.wrap && self.radius > 1e-6 {
+            self.angle + self.offset / self.radius
+        } else {
+            self.angle
+        };
+        [phi.sin(), 0.0, phi.cos()]
+    }
 }
 
 /// Default particle distance: 20 mm.
@@ -154,4 +222,46 @@ pub struct Seam {
     pub side_b: Vec<SeamSegment>,
     /// Sew `side_b` in the opposite direction.
     pub reversed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    }
+
+    #[test]
+    fn wrap_preserves_arc_length_and_faces_outwards() {
+        let a = Arrangement {
+            radius: 0.2,
+            ..Arrangement::default()
+        };
+        // Centre of the piece sits in front of the axis at the given height.
+        assert!(close(a.place(DVec2::ZERO), [0.0, a.height, 0.2]));
+        // Moving 0.1 m along the piece walks 0.1 m of arc towards +X.
+        let p = a.place(DVec2::new(0.1, 0.05));
+        let phi: f64 = 0.1 / 0.2;
+        assert!(close(
+            p,
+            [0.2 * phi.sin(), a.height + 0.05, 0.2 * phi.cos()]
+        ));
+        assert!(close(a.normal(), [0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn back_placement_mirrors_x_and_flat_is_a_plane() {
+        let back = Arrangement {
+            angle: std::f64::consts::PI,
+            wrap: false,
+            radius: 0.3,
+            axis: DVec2::new(0.5, 0.0),
+            ..Arrangement::default()
+        };
+        let p = back.place(DVec2::new(0.1, 0.0));
+        // Seen from behind, the piece's +x runs towards world −x.
+        assert!(close(p, [0.5 - 0.1, back.height, -0.3]));
+        assert!(back.normal()[2] < -0.999);
+    }
 }

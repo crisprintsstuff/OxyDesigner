@@ -75,15 +75,29 @@ pub fn placeholder_figure() -> TriMesh {
         cuboid(Vec3::new(0.17, 0.27, 0.10)),
         Vec3::new(0.0, 1.17, 0.0),
     ); // torso
+    // Parts touch instead of overlapping: buried faces of overlapping boxes
+    // would push cloth into the body.
     add(
-        cuboid(Vec3::new(0.16, 0.09, 0.10)),
-        Vec3::new(0.0, 0.84, 0.0),
+        cuboid(Vec3::new(0.16, 0.075, 0.10)),
+        Vec3::new(0.0, 0.825, 0.0),
     ); // hips
     for x in [-0.09f32, 0.09] {
-        add(cuboid(Vec3::new(0.06, 0.38, 0.06)), Vec3::new(x, 0.38, 0.0)); // legs
+        add(
+            cuboid(Vec3::new(0.06, 0.375, 0.06)),
+            Vec3::new(x, 0.375, 0.0),
+        ); // legs
     }
-    for x in [-0.23f32, 0.23] {
-        add(cuboid(Vec3::new(0.04, 0.30, 0.04)), Vec3::new(x, 1.13, 0.0)); // arms
+    // Arms in an A-pose, 40° out from the sides, hanging from the shoulders.
+    for side in [-1.0f32, 1.0] {
+        let tilt = side * 40f32.to_radians();
+        let rot = oxy_math::Quat::from_rotation_z(tilt);
+        let shoulder = Vec3::new(side * 0.225, 1.41, 0.0);
+        let mut arm = cuboid(Vec3::new(0.04, 0.30, 0.04));
+        for (p, n) in arm.positions.iter_mut().zip(&mut arm.normals) {
+            *p = shoulder + rot * (*p - Vec3::new(0.0, 0.30, 0.0));
+            *n = rot * *n;
+        }
+        fig.append(&arm);
     }
     fig
 }
