@@ -192,9 +192,11 @@ Conventions for every WP:
   particle contact step < 3 ms.
 
 ### P2.5 Self-collision (8 ew) — deps: P2.4
-- [ ] Parallel spatial hash (counting sort); VF/EE proximity candidates with
-      topology exclusion
-- [ ] Contact constraints with side determination; layer ordering
+- [x] Spatial hash (sorted keys, serial) with vertex–face proximity
+      candidates and topology exclusion (two hops over mesh edges and seam
+      links); [ ] parallel counting-sort build; [ ] edge–edge candidates
+- [x] Contact constraints with side determination (substep start);
+      [ ] layer ordering
 - [ ] Edge–edge & vertex–face CCD (cubic root solving, robust)
 - [ ] Intersection detection + recovery pass
 - **AC:** twisted-tube and folded-sheet scenes: zero intersecting pairs after
@@ -215,8 +217,9 @@ Conventions for every WP:
 - **AC:** two panels wrapped around a cylinder at clearance 3 cm without intersection.
 
 ### P2.8 Headless tooling (3 ew) — deps: P2.2
-- [ ] Scene description format (RON) for tests; `oxy-cli simulate <scene>
-      --frames N --export out.obj --metrics m.json`
+- [x] `oxy-cli drape <project | --sample> [--avatar] [--seconds] [--export out.obj]`
+      prints one line of metrics
+- [ ] Scene description format (RON) for tests; `--metrics m.json`
 - [ ] Deterministic mode; metrics (TESTING §4); `divan` benchmarks
 - **AC:** nightly job running all scenes with metric thresholds.
 
@@ -279,7 +282,7 @@ Conventions for every WP:
 | P4.1 Fabric rendering | Sheen BRDF, double-sided, normal/roughness maps, opacity, texture transform per piece, print/graphic placement (decals in UV space) | 4 |
 | P4.2 Viewport quality | Cascaded shadows, SSAO, TAA/MSAA option, tonemapping, HDR environment, thickness extrusion, topstitch instancing | 5 |
 | P4.3 Analysis maps | Strain (per axis), stress, contact pressure, fit map colour scales + legend | 2 |
-| P4.4 Exporters | OBJ+MTL, glTF/GLB (materials, textures, optional avatar), USDA; options (FILE_FORMATS §3.1); UV atlas packing | 6 |
+| P4.4 Exporters | ~~OBJ+MTL~~ (done: per-piece groups, UVs in metres, fabric colours; File → Export garment and `oxy-cli drape --export`), glTF/GLB (materials, textures, optional avatar), USDA; options (FILE_FORMATS §3.1); UV atlas packing | 6 |
 | P4.5 Captures | Screenshot at N× resolution, transparent background, turntable PNG sequence | 1 |
 | P4.6 Visual regression CI | Headless render tests on Linux | 2 |
 

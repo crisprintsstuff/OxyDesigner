@@ -14,6 +14,11 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 - Sewing: a sew tool (`S`) that sews one edge to another; seams drawn in
   colour with matching marks; seam lengths, reverse and delete in the
   inspector.
+- Cloth–cloth (self) collision: vertex–triangle contacts that keep cloth on
+  the side it started on; off while seams close; toggle in Simulate.
+- Export the draped garment as OBJ + MTL (File → Export garment).
+- `oxy-cli drape` simulates a project (or the starter garment) on an avatar
+  headlessly, prints metrics and can export the result.
 - Fabric library with eight project-authored presets, assignable to pieces.
 - Per-piece 3D arrangement around the avatar (wrapped or flat).
 - A starter sleeveless top sewn at the sides and shoulders.
@@ -30,3 +35,5 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   fields. Files from 1.0 still open.
 - The editor binary is now `oxydesigner` (was `oxy-app`).
 - The placeholder figure stands in an A-pose with touching parts.
+- `tools/release/package.sh` uses installed `linuxdeploy`/`appimagetool`
+  (or `LINUXDEPLOY`/`APPIMAGETOOL`) when present and downloads them otherwise.

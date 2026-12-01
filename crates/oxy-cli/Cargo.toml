@@ -13,3 +13,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-doc.workspace = true
+oxy-io.workspace = true
+oxy-mesh.workspace = true
+oxy-sim.workspace = true
+oxy-collision.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

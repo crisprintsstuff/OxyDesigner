@@ -6,7 +6,7 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
 
 ## Current status
 
-*Last updated: 2026-12-01.*
+*Last updated: 2026-12-01 (self-collision, OBJ export, CLI drape).*
 
 - **Phase 0:** done except docking, preferences and the `tracy` feature.
 - **Phase 1:** model, commands, project I/O, drafting tools, snapping and
@@ -14,17 +14,19 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
   are open.
 - **Phase 2 (started):** an XPBD solver with anisotropic membrane, dihedral
   bending, progressive sewing, pins, drag and body/floor contacts with
-  friction, fabric presets, and cylinder/plane arrangement. Missing:
-  self-collision, CCD, SDFs, parallel solving, scene files and the CLI
-  runner, state remapping.
+  friction, vertex–face self-collision, fabric presets, cylinder/plane
+  arrangement, and `oxy-cli drape` for headless runs. Missing: edge–edge
+  self-contacts and layer ordering, CCD, SDFs, parallel solving, scene
+  files, state remapping.
 - **Phase 3 (started):** the app sews (2D sew tool), arranges, simulates and
   lets you grab and pin cloth; fabrics can be assigned. Missing: the sim
   thread, 3D sewing, free (N:M) sewing tool, anchors on the avatar, bundled
   project avatars.
 - The editor shares the Oxy family design language with OxyCharacter
   (ADR-0007).
-- Release packaging for Linux, Windows and macOS is in place (ADR-0008); no
-  release has been tagged yet.
+- **Phase 4 (started):** the draped garment exports as OBJ + MTL.
+- Release packaging for Linux, Windows and macOS is in place (ADR-0008) and
+  passed a manual dry run on all three platforms; no release has been tagged.
 
 ## Planning assumptions
 

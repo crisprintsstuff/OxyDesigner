@@ -7,8 +7,9 @@ and export the result.
 
 > **Status:** Pre-alpha. You can draft pieces in 2D, sew edges together,
 > assign fabrics, arrange pieces around an avatar and drape them with the
-> cloth solver, grabbing and pinning cloth while it runs. Self-collision,
-> 3D sewing, trims, export and animation are not there yet. See
+> cloth solver (with cloth–cloth collision), grabbing and pinning cloth while
+> it runs, and export the result as OBJ. 3D sewing, layering, trims, glTF
+> export and animation are not there yet. See
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
@@ -113,6 +114,9 @@ cargo test --workspace
 cargo run -p oxy-app --release              # open the app (binary: oxydesigner)
 cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 cargo run -p oxy-app --release -- shirt.oxy # open a project
+# headless drape with metrics, exported as OBJ + MTL:
+cargo run -p oxy-cli --release -- drape shirt.oxy --avatar body.glb --seconds 4 --export shirt-draped.obj
+cargo run -p oxy-cli --release -- drape --sample
 # headless screenshot of a workspace after 240 simulated frames:
 cargo run -p oxy-app --release -- --workspace simulate --simulate --frames 240 --screenshot out.png
 ```
@@ -137,8 +141,10 @@ figure: press **Space** to drape it.
 - **Simulate:** place each piece in front of, behind or beside the avatar
   (angle, height, distance, wrap or flat), run and pause the simulation
   (`Space`), reset the drape, and tune substeps, sewing speed, damping,
-  gravity and the floor. In 3D, the **Grab** tool drags cloth while it
-  simulates and the **Pin** tool pins or unpins cloth with a click.
+  gravity, the floor and self-collision. In 3D, the **Grab** tool drags
+  cloth while it simulates and the **Pin** tool pins or unpins cloth with a
+  click. *File → Export garment (OBJ)…* saves the drape with per-piece
+  groups, UVs at real scale and fabric colours.
 
 In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
 pans, scroll zooms, `F` frames everything. **2D canvas** — a toolbar on the
