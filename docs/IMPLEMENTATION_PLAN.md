@@ -212,7 +212,8 @@ Conventions for every WP:
 
 ### P2.7 Arrangement (2 ew) — deps: P2.1
 - [x] Plane & cylinder wrap placement (SIMULATION §7) as
-      `oxy_pattern::Arrangement` on each piece (format 1.1)
+      `oxy_pattern::Arrangement` on each piece (format 1.1), tilted axes for
+      limbs (format 1.2)
 - [ ] Anchor data type in `oxy-avatar`
 - **AC:** two panels wrapped around a cylinder at clearance 3 cm without intersection.
 
@@ -243,7 +244,8 @@ Conventions for every WP:
 
 ### P3.2 Sewing tools (4 ew)
 - [x] Segment sew in 2D (sew tool, `S`), reverse and delete in the
-      inspector; [ ] free sew (N:M) tool, edit seam, 3D sewing
+      inspector; N:M sewing (Shift-click adds edges to a side);
+      [ ] edit seam, 3D sewing
 - [x] Seam rendering in 2D with matching marks; seam length difference in
       the inspector; [ ] seams in 3D
 - **AC:** sew a T-shirt (shoulders, sides, sleeves) in < 3 minutes.

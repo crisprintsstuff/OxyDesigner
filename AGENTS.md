@@ -61,8 +61,8 @@ Useful extras:
 cargo run --release -p oxy-app                     # the editor
 cargo run --release -p oxy-app -- shirt.oxy        # open a project
 cargo run --release -p oxy-app -- --workspace simulate --simulate --frames 240 --screenshot out.png
-cargo test -p oxy-doc --release --lib tank_top     # the starter garment drapes (slow in debug)
-cargo run -p oxy-cli --release -- drape --sample   # headless drape metrics (ms/step, seam gap, contacts)
+cargo test -p oxy-doc --release --lib drapes       # the starter garments drape (slow in debug)
+cargo run -p oxy-cli --release -- drape --sample=t-shirt   # headless drape metrics (ms/step, seam gap, contacts)
 cargo test -p oxy-doc --release --lib tank_top_metrics -- --ignored --nocapture   # with/without self-collision
 UPDATE_GOLDEN=1 cargo test -p oxy-doc --test project   # accept an intentional pattern.json change
 ```
@@ -170,6 +170,7 @@ you need there as an issue.
   `WAYLAND_DISPLAY`. Software rendering gives 20–30 FPS; that's expected.
 - GPU tests in CI: `OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan cargo test --workspace`.
 - The editor's scripted options (`--workspace pattern|sewing|fabric|simulate`,
-  `--simulate`, `--select-first`, `--select-seam`, `--mesh-preview`,
+  `--sample t-shirt|tank-top`, `--simulate`, `--select-first`, `--select NAME`,
+  `--select-seam`, `--mesh-preview`,
   `--frames N`, `--screenshot out.png`, `--version`, `--help`) cover most UI
   states without clicking.
