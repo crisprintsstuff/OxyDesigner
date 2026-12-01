@@ -134,7 +134,7 @@ impl OxyApp {
             camera3d: OrbitCamera::default(),
             camera2d: Camera2d::default(),
             model: None,
-            doc: oxy_doc::sample::tank_top(),
+            doc: oxy_doc::sample::t_shirt(),
             canvas_dirty: true,
             tools: ToolState::default(),
             mesh_preview: Default::default(),
@@ -166,6 +166,18 @@ impl OxyApp {
 
     /// Apply scripted options (screenshots and headless checks).
     pub fn set_script(&mut self, script: crate::Script) {
+        // A different starter garment (only before the user has edited anything).
+        if let Some(doc) = script
+            .sample
+            .as_deref()
+            .and_then(oxy_doc::sample::by_name)
+            .filter(|_| !self.doc.history().can_undo())
+        {
+            self.doc = doc;
+            self.canvas_dirty = true;
+            self.frame_canvas_pending = true;
+            self.garment.reset();
+        }
         if let Some(w) = script.workspace {
             self.set_workspace(w);
         }
@@ -177,6 +189,18 @@ impl OxyApp {
             && let Some(id) = first
         {
             self.doc.select([SelItem::Piece(id)]);
+        }
+        if let Some(name) = &script.select {
+            let found = self
+                .doc
+                .pattern()
+                .pieces()
+                .find(|(_, p)| &p.name == name)
+                .map(|(id, _)| id);
+            match found {
+                Some(id) => self.doc.select([SelItem::Piece(id)]),
+                None => tracing::warn!("--select: no piece called {name}"),
+            }
         }
         if script.select_seam {
             self.tools.selected_seam = self.doc.pattern().seams().next().map(|s| s.0);

@@ -347,15 +347,23 @@ impl OxyApp {
 
     fn seam_name(&self, id: SeamId) -> String {
         let p = self.doc.pattern();
-        let side_name = |side: &[oxy_pattern::SeamSegment]| {
-            side.first()
-                .and_then(|g| p.edge(g.edge))
-                .and_then(|e| p.piece(e.piece))
-                .map_or_else(|| "?".to_owned(), |pc| pc.name.clone())
+        let Some(seam) = p.seam(id) else {
+            return String::new();
         };
-        p.seam(id).map_or_else(String::new, |s| {
-            format!("{} – {}", side_name(&s.side_a), side_name(&s.side_b))
-        })
+        let names = |side: &[oxy_pattern::SeamSegment]| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for g in side {
+                let name = p
+                    .edge(g.edge)
+                    .and_then(|e| p.piece(e.piece))
+                    .map_or_else(|| "?".to_owned(), |pc| pc.name.clone());
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+            out
+        };
+        seam_label(&names(&seam.side_a), &names(&seam.side_b))
     }
 
     fn seam_list(&mut self, ui: &mut egui::Ui) {
@@ -574,6 +582,19 @@ impl OxyApp {
                 {
                     a.wrap = !a.wrap;
                 }
+                for (label, side) in [("Left arm", 1.0), ("Right arm", -1.0)] {
+                    let preset = oxy_doc::sample::placeholder_arm(side, 0.12);
+                    let on = (a.tilt - preset.tilt).abs() < 1e-6
+                        && (a.axis - preset.axis).length() < 1e-6;
+                    if theme::chip(ui, label, on, true)
+                        .on_hover_text(
+                            "Wrap around the placeholder figure's arm (A-pose, 40°): for sleeves",
+                        )
+                        .clicked()
+                    {
+                        a = preset;
+                    }
+                }
             });
             let mut ended = false;
             egui::Grid::new("arrange-props")
@@ -585,6 +606,15 @@ impl OxyApp {
                     let r = ui.add(egui::Slider::new(&mut deg, -180.0..=180.0).suffix("°"));
                     if r.changed() {
                         a.angle = deg.to_radians();
+                    }
+                    ended |= r.drag_stopped();
+                    ui.end_row();
+                    let mut tilt = a.tilt.to_degrees();
+                    ui.label(RichText::new("Tilt").color(TEXT_DIM))
+                        .on_hover_text("Lean of the axis, for limbs held away from the body");
+                    let r = ui.add(egui::Slider::new(&mut tilt, -90.0..=90.0).suffix("°"));
+                    if r.changed() {
+                        a.tilt = tilt.to_radians();
                     }
                     ended |= r.drag_stopped();
                     ui.end_row();
@@ -716,6 +746,16 @@ impl OxyApp {
     }
 }
 
+/// "Front + Back – Left sleeve", or "Left sleeve (closing)" when a seam
+/// joins a single piece to itself.
+fn seam_label(a: &[String], b: &[String]) -> String {
+    if a.len() == 1 && a == b {
+        format!("{} (closing)", a[0])
+    } else {
+        format!("{} – {}", a.join(" + "), b.join(" + "))
+    }
+}
+
 /// Angle in (−π, π].
 fn wrap_angle(a: f64) -> f64 {
     let t = std::f64::consts::TAU;
@@ -743,6 +783,20 @@ fn position_label(a: &Arrangement) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seam_labels_name_every_piece_on_each_side() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert_eq!(seam_label(&s(&["Front"]), &s(&["Back"])), "Front – Back");
+        assert_eq!(
+            seam_label(&s(&["Front", "Back"]), &s(&["Left sleeve"])),
+            "Front + Back – Left sleeve"
+        );
+        assert_eq!(
+            seam_label(&s(&["Sleeve"]), &s(&["Sleeve"])),
+            "Sleeve (closing)"
+        );
+    }
 
     #[test]
     fn angles_wrap_and_label() {
