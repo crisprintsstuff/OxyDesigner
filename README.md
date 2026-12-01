@@ -110,7 +110,7 @@ OxyDesigner/
 rustup toolchain install stable
 cargo xtask ci            # fmt + clippy + tests, same as CI
 cargo test --workspace
-cargo run -p oxy-app --release              # open the app
+cargo run -p oxy-app --release              # open the app (binary: oxydesigner)
 cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 cargo run -p oxy-app --release -- shirt.oxy # open a project
 # headless screenshot of a workspace after 240 simulated frames:
@@ -157,6 +157,12 @@ also rotates and flips them. *Edit* has undo/redo
 `Ctrl+Shift+S`). Unsaved work is autosaved every two minutes and offered back
 after a crash. Import meshes with *File → Import mesh…* or by dropping a file
 on the window (dropping a `.oxy` file opens it as a project).
+
+Release packages (Windows installer and zip, universal macOS disk image,
+Linux AppImage and tar.gz) are built by `.github/workflows/release.yml`; see
+[CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release). No release has been
+published yet. Changes are listed in [CHANGELOG.md](CHANGELOG.md); AI coding
+agents follow [AGENTS.md](AGENTS.md).
 
 On Linux the app needs the usual desktop libraries at runtime (X11 or
 Wayland, `libxkbcommon`, and a Vulkan driver).

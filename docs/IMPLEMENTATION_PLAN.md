@@ -26,6 +26,7 @@ Conventions for every WP:
       `cargo deny`, doc build, cache (`Swatinem/rust-cache`)
 - [x] `xtask` crate: `cargo xtask ci`
 - [ ] `cargo xtask scenes`, `cargo xtask dist`
+- [x] Release workflow and packages (ADR-0008, `tools/release/`)
 - [x] PR template with clean-room checkbox
 - [ ] DCO check; `CODEOWNERS`
 - **AC:** CI green on all OSes; `cargo xtask ci` reproduces CI locally.

@@ -23,6 +23,8 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
   project avatars.
 - The editor shares the Oxy family design language with OxyCharacter
   (ADR-0007).
+- Release packaging for Linux, Windows and macOS is in place (ADR-0008); no
+  release has been tagged yet.
 
 ## Planning assumptions
 

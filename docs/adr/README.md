@@ -12,5 +12,6 @@ Consequences. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 | [0005](0005-document-command-model.md) | Command-based document model with immutable snapshots | Proposed |
 | [0006](0006-pattern-as-source-of-truth.md) | 2D pattern is authoritative; sim meshes are derived | Proposed |
 | [0007](0007-oxy-family-design-language.md) | Share the Oxy family design language with OxyCharacter | Proposed |
+| [0008](0008-release-packages.md) | Release packages and the release workflow | Proposed |
 
 New ADRs: copy `template.md`, take the next number, and open a PR.

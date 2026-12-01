@@ -5,3 +5,4 @@ crates/*/tests/golden/** -text
 *.oxy binary
 # Fonts.
 *.ttf binary
+*.png binary

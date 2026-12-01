@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OxyDesigner
+GenericName=Garment designer
+Comment=3D garment design and cloth simulation
+Exec=oxydesigner %f
+Icon=oxydesigner
+Categories=Graphics;3DGraphics;
+MimeType=application/x-oxydesigner-project;
+Terminal=false
+StartupWMClass=oxydesigner
