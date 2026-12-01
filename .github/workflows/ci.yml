@@ -44,6 +44,16 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then export OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan; fi
           cargo test --workspace
 
+  release-scripts:
+    name: release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The packaging scripts only run on a tag or a manual release run;
+      # lint them on every PR so they do not rot.
+      - run: shellcheck tools/release/*.sh
+      - run: python3 -I tools/release/make_icon.py && git diff --exit-code tools/release/oxydesigner.png
+
   deny:
     runs-on: ubuntu-latest
     steps:

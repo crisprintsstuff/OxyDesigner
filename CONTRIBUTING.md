@@ -1,7 +1,8 @@
 # Contributing to OxyDesigner
 
 Thanks for your interest! Please read this guide and the
-[clean-room policy](docs/CLEAN_ROOM_POLICY.md) before contributing.
+[clean-room policy](docs/CLEAN_ROOM_POLICY.md) before contributing. AI coding
+agents also follow [AGENTS.md](AGENTS.md).
 
 ## Ground rules
 
@@ -27,6 +28,10 @@ cargo run -p oxy-app --release --features tracy   # profile
 - All CI checks must pass; at least one maintainer review is required.
 - Add tests with every change. Solver changes must include scene-metric
   results before and after.
+- Keep docs current in the same PR: [CHANGELOG.md](CHANGELOG.md)
+  (*Unreleased*), [docs/ROADMAP.md](docs/ROADMAP.md) status, the
+  IMPLEMENTATION_PLAN checkboxes, and the README for user-visible behaviour.
+- Look at a screenshot for UI changes (`--screenshot`, see AGENTS.md).
 
 ## Code style
 
@@ -54,3 +59,50 @@ Signed-off-by: Name <email>
 
 New assets (avatars, textures, icons, presets) require an entry in
 `assets/PROVENANCE.md` with author, method, and licence.
+
+## Cutting a release
+
+Releases are git tags. [`.github/workflows/release.yml`](.github/workflows/release.yml)
+runs when a tag matching `v*` is pushed: it builds the packages on Linux,
+Windows and macOS, checks them, and publishes a GitHub Release
+([ADR-0008](docs/adr/0008-release-packages.md)). It does not run on an
+ordinary push. A manual run (`workflow_dispatch`, from the Actions tab) builds
+and checks the same packages, uploads them to that run, and does not publish;
+use it to test packaging changes.
+
+1. Bump `version` in the workspace [`Cargo.toml`](Cargo.toml) (`0.1.0-alpha`
+   is a valid Cargo version) and update `Cargo.lock` by building. The
+   workflow refuses a tag that does not match this version.
+2. Move the *Unreleased* section of [CHANGELOG.md](CHANGELOG.md) to
+   `## [x.y.z] — YYYY-MM-DD` and leave a new empty *Unreleased* section.
+3. Write `docs/release-notes/vX.Y.Z.md`, named exactly like the tag (outline
+   in [docs/release-notes/README.md](docs/release-notes/README.md)). The
+   workflow uses it as the release body.
+4. Update [docs/ROADMAP.md](docs/ROADMAP.md) ("Last updated" and status).
+5. Merge to `main`, after a green manual run of the release workflow on the
+   release branch.
+6. Tag the merge commit and push **only** the tag:
+
+   ```sh
+   git tag -a vX.Y.Z -m "OxyDesigner vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+   Do not force-push a tag. Tags whose names contain `-alpha`, `-beta` or
+   `-rc` are published as pre-releases.
+
+macOS Developer ID signing and notarization are optional. Set these
+repository secrets to enable them; leave them unset and the workflow ad-hoc
+signs the app and skips notarization:
+
+| Secret | Purpose |
+|---|---|
+| `APPLE_CERTIFICATE_P12_BASE64` | base64 `.p12` of the Developer ID Application certificate |
+| `APPLE_CERTIFICATE_PASSWORD` | password for that `.p12` |
+| `APPLE_SIGNING_IDENTITY` | optional; defaults to the identity inside the `.p12` |
+| `APPLE_NOTARIZE_APPLE_ID` | Apple ID email, for notarization |
+| `APPLE_NOTARIZE_PASSWORD` | app-specific password |
+| `APPLE_TEAM_ID` | 10-character Team ID |
+
+Unsigned (ad-hoc) builds need the Gatekeeper workaround in the release notes
+and in `tools/release/INSTALL.txt`.

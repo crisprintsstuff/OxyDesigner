@@ -1953,12 +1953,16 @@ dependencies = [
  "directories",
  "eframe",
  "egui-wgpu",
+ "oxy-collision",
  "oxy-doc",
  "oxy-io",
+ "oxy-material",
  "oxy-math",
  "oxy-mesh",
  "oxy-pattern",
  "oxy-render",
+ "oxy-sim",
+ "png",
  "rfd",
  "tracing",
  "tracing-subscriber",
@@ -1975,13 +1979,20 @@ version = "0.0.1"
 [[package]]
 name = "oxy-collision"
 version = "0.0.1"
+dependencies = [
+ "oxy-math",
+]
 
 [[package]]
 name = "oxy-doc"
 version = "0.0.1"
 dependencies = [
+ "oxy-collision",
+ "oxy-material",
  "oxy-math",
+ "oxy-mesh",
  "oxy-pattern",
+ "oxy-sim",
  "proptest",
  "serde",
  "serde_json",
@@ -2005,6 +2016,9 @@ dependencies = [
 [[package]]
 name = "oxy-material"
 version = "0.0.1"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "oxy-math"
@@ -2058,6 +2072,11 @@ dependencies = [
 [[package]]
 name = "oxy-sim"
 version = "0.0.1"
+dependencies = [
+ "oxy-collision",
+ "oxy-math",
+ "oxy-mesh",
+]
 
 [[package]]
 name = "parking_lot"

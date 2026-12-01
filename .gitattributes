@@ -3,3 +3,6 @@
 crates/*/tests/golden/** -text
 # Project files are ZIP archives.
 *.oxy binary
+# Fonts.
+*.ttf binary
+*.png binary

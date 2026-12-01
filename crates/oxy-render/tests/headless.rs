@@ -121,3 +121,33 @@ fn resize_reports_change() {
     assert_eq!(target.size(), (20, 10));
     let _ = Vec3::ZERO;
 }
+
+#[test]
+fn updated_vertices_move_the_mesh() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (w, h) = (96, 72);
+    let target = ViewTarget::new(&device, w, h);
+    let mut viewport = Viewport3d::new(&device);
+    viewport.show_grid = false;
+    let mesh = primitives::uv_sphere(0.5, 24, 12);
+    let handle = viewport.add_mesh(&device, &mesh, [0.8, 0.3, 0.2, 1.0]);
+    let mut camera = OrbitCamera::default();
+    camera.frame(viewport.bounds());
+    let draw = |viewport: &Viewport3d| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        viewport.render(&queue, &mut encoder, &target, &camera);
+        queue.submit([encoder.finish()]);
+        target.read_pixels(&device, &queue)
+    };
+    let before = draw(&viewport);
+    let bg = pixel(&before, w, 1, 1);
+    assert!(differs(pixel(&before, w, w / 2, h / 2), bg));
+    // Move every vertex far away: the centre shows the background.
+    let moved: Vec<Vec3> = mesh.positions.iter().map(|p| *p + Vec3::X * 50.0).collect();
+    assert!(viewport.update_vertices(&queue, handle, &moved, &mesh.normals));
+    assert!(!viewport.update_vertices(&queue, handle, &moved[1..], &mesh.normals[1..]));
+    let after = draw(&viewport);
+    assert!(!differs(pixel(&after, w, w / 2, h / 2), bg));
+}

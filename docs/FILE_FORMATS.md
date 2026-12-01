@@ -19,14 +19,17 @@ project.oxy
 └── thumbnail.png
 ```
 
-**Implemented today (format 1.0):** `manifest.json` and `pattern.json` only.
-The other entries arrive with the phases that need them.
+**Implemented today (format 1.1):** `manifest.json` and `pattern.json` only.
+The other entries arrive with the phases that need them. Format 1.1 added two
+optional fields to each piece: `arrangement` (its initial 3D placement:
+`angle`, `height`, `radius`, `offset`, `axis`, `wrap`) and `fabric` (a preset
+id). Files from 1.0 lack them and open with the defaults.
 
 ```json
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 0 },
+  "format_version": { "major": 1, "minor": 1 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json"]
@@ -45,8 +48,8 @@ Rules:
   bump needs a migration step in `oxy_doc::project::migrate`, with a test that
   opens a file saved by the older version.
 - The layout of `pattern.json` is pinned by a golden file
-  (`crates/oxy-doc/tests/golden/pattern_v1_0.json`), and a checked-in
-  `sample_v1_0.oxy` must keep opening. Run tests with `UPDATE_GOLDEN=1` to
+  (`crates/oxy-doc/tests/golden/pattern_v1_1.json`). The 1.0 golden file
+  and a checked-in `sample_v1_0.oxy` must keep opening. Run tests with `UPDATE_GOLDEN=1` to
   accept an intentional change.
 - Every load runs `oxy_pattern::lint::validate_structure`. Dangling
   references, open outlines and non-finite numbers are rejected as a damaged

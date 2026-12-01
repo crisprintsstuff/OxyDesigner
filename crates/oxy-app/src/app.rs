@@ -1,20 +1,64 @@
-//! Application state and UI layout.
+//! Application state and the workspace shell.
+//!
+//! Layout (the Oxy family layout shared with OxyCharacter, ADR-0007): brand
+//! and menu bar, workspace tabs with quick actions, a contextual tool-options
+//! bar, the tool rail on the left, the 3D view and the 2D pattern canvas side
+//! by side, the inspector cards on the right and a status bar.
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui;
+use eframe::egui::{self, Margin, RichText};
 use oxy_doc::{DocEvent, Document, PatternCommand, SelItem};
 use oxy_math::{DVec2, Transform2, Vec3};
 use oxy_mesh::{TriMesh, primitives};
 use oxy_pattern::Hit;
 use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
 
-use crate::canvas_tools::{ToolState, View};
+use crate::canvas_tools::{ToolKind, ToolState, View};
+use crate::garment::{Garment, Tool3d};
 use crate::project_ui::{PendingAction, ProjectUi};
-use crate::{sample, view_pane::ViewPane};
+use crate::theme::{self, ACCENT, BAR, TEXT, TEXT_DIM, TOOL_BAR};
+use crate::view_pane::ViewPane;
 
-/// Linear-space colour for imported or placeholder avatars.
-const AVATAR_COLOR: [f32; 4] = [0.62, 0.58, 0.55, 1.0];
+/// Display colour of imported or placeholder avatars (a warm grey).
+const AVATAR_COLOR: [f32; 4] = [0.62, 0.60, 0.58, 1.0];
+
+/// The workspaces along the top, each with its own inspector and options.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Workspace {
+    #[default]
+    Pattern,
+    Sewing,
+    Fabric,
+    Simulate,
+}
+
+impl Workspace {
+    pub const ALL: [Workspace; 4] = [
+        Workspace::Pattern,
+        Workspace::Sewing,
+        Workspace::Fabric,
+        Workspace::Simulate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pattern => "Pattern",
+            Self::Sewing => "Sewing",
+            Self::Fabric => "Fabric",
+            Self::Simulate => "Simulate",
+        }
+    }
+
+    fn icon(self) -> theme::Icon {
+        match self {
+            Self::Pattern => theme::Icon::Pattern,
+            Self::Sewing => theme::Icon::Sew,
+            Self::Fabric => theme::Icon::Fabric,
+            Self::Simulate => theme::Icon::Avatar,
+        }
+    }
+}
 
 /// GPU-side state, available once eframe has created the wgpu device.
 struct Gpu {
@@ -43,10 +87,19 @@ pub struct OxyApp {
     pub(crate) canvas_dirty: bool,
     pub(crate) tools: ToolState,
     pub(crate) mesh_preview: crate::mesh_preview::MeshPreview,
+    pub(crate) garment: Garment,
+    pub(crate) workspace: Workspace,
+    /// Fabric highlighted in the fabric library.
+    pub(crate) fabric_selected: String,
+    /// Piece name being edited in the inspector.
+    pub(crate) rename: Option<(oxy_pattern::PieceId, String)>,
     /// Frame the 2D canvas on its first layout (its size is unknown before).
     pub(crate) frame_canvas_pending: bool,
     pub(crate) status: String,
     show_about: bool,
+    show_help: bool,
+    script: crate::Script,
+    frames: u32,
 }
 
 impl OxyApp {
@@ -60,26 +113,41 @@ impl OxyApp {
             .ok_or_else(|| anyhow::anyhow!("the wgpu renderer is not available"))?;
         let info = rs.adapter.get_info();
         tracing::info!(adapter = %info.name, backend = ?info.backend, "GPU initialised");
+        theme::install(&cc.egui_ctx);
+
+        let mut viewport = Viewport3d::new(&rs.device);
+        viewport.clear_color = theme::render_rgba(theme::VIEWPORT_BG_SRGB, 1.0);
+        let mut canvas = Canvas2d::new(&rs.device);
+        canvas.background = theme::render_rgba(theme::CANVAS_BG_SRGB, 1.0);
+        canvas.grid_minor = theme::render_rgba([0.13, 0.16, 0.20], 1.0);
+        canvas.grid_major = theme::render_rgba([0.19, 0.23, 0.29], 1.0);
 
         let mut app = Self {
             egui_ctx: cc.egui_ctx.clone(),
             files: ProjectUi::new(),
             gpu: Gpu {
-                viewport: Viewport3d::new(&rs.device),
-                canvas: Canvas2d::new(&rs.device),
+                viewport,
+                canvas,
                 pane3d: ViewPane::new(rs),
                 pane2d: ViewPane::new(rs),
             },
             camera3d: OrbitCamera::default(),
             camera2d: Camera2d::default(),
             model: None,
-            doc: sample::sample_document(),
+            doc: oxy_doc::sample::tank_top(),
             canvas_dirty: true,
             tools: ToolState::default(),
             mesh_preview: Default::default(),
+            garment: Garment::default(),
+            workspace: Workspace::Pattern,
+            fabric_selected: oxy_material::DEFAULT_FABRIC.into(),
+            rename: None,
             frame_canvas_pending: true,
             status: format!("GPU: {} ({:?})", info.name, info.backend),
             show_about: false,
+            show_help: false,
+            script: crate::Script::default(),
+            frames: 0,
         };
         app.set_model(
             rs,
@@ -96,6 +164,50 @@ impl OxyApp {
         Ok(app)
     }
 
+    /// Apply scripted options (screenshots and headless checks).
+    pub fn set_script(&mut self, script: crate::Script) {
+        if let Some(w) = script.workspace {
+            self.set_workspace(w);
+        }
+        if script.simulate {
+            self.garment.running = true;
+        }
+        let first = self.doc.pattern().pieces().next().map(|(id, _)| id);
+        if script.select_first
+            && let Some(id) = first
+        {
+            self.doc.select([SelItem::Piece(id)]);
+        }
+        if script.select_seam {
+            self.tools.selected_seam = self.doc.pattern().seams().next().map(|s| s.0);
+        }
+        if script.mesh_preview {
+            self.mesh_preview.enabled = true;
+        }
+        self.script = script;
+    }
+
+    /// Take the scripted screenshot after the requested number of frames,
+    /// save it, then quit.
+    fn scripted_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.script.screenshot.clone() else {
+            return;
+        };
+        self.frames += 1;
+        if self.frames != self.script.frames.max(1) {
+            return;
+        }
+        let ctx2 = ctx.clone();
+        ctx.request_screenshot(move |image| {
+            match save_png(&path, &image) {
+                Ok(()) => tracing::info!("screenshot saved to {}", path.display()),
+                Err(e) => tracing::error!("could not save {}: {e}", path.display()),
+            }
+            ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
+            ctx2.request_repaint();
+        });
+    }
+
     fn set_model(&mut self, rs: &egui_wgpu::RenderState, name: String, mesh: &TriMesh) {
         if let Some(old) = self.model.take() {
             self.gpu.viewport.remove_mesh(old.handle);
@@ -107,6 +219,7 @@ impl OxyApp {
             vertices: mesh.vertex_count(),
             triangles: mesh.triangle_count(),
         });
+        self.garment.set_body(mesh);
         self.camera3d.frame(self.gpu.viewport.bounds());
     }
 
@@ -123,7 +236,7 @@ impl OxyApp {
                     || path.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                self.status = format!("Loaded {name}");
+                self.status = format!("Loaded avatar {name}");
                 self.set_model(rs, name, &mesh);
             }
             Err(e) => {
@@ -135,7 +248,7 @@ impl OxyApp {
 
     fn open_dialog(&mut self, rs: &egui_wgpu::RenderState) {
         let picked = rfd::FileDialog::new()
-            .set_title("Import mesh")
+            .set_title("Import avatar mesh")
             .add_filter("Meshes (OBJ, glTF)", oxy_io::MESH_EXTENSIONS)
             .pick_file();
         if let Some(path) = picked {
@@ -152,199 +265,490 @@ impl OxyApp {
         }
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if ui
-                    .add(egui::Button::new("New project").shortcut_text("Ctrl+N"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.request(PendingAction::New);
-                }
-                if ui
-                    .add(egui::Button::new("Open project…").shortcut_text("Ctrl+O"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.request(PendingAction::Open(None));
-                }
-                if ui
-                    .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.save();
-                }
-                if ui
-                    .add(egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.save_as();
-                }
-                ui.separator();
-                if ui.button("Import mesh…").clicked() {
-                    ui.close();
-                    self.open_dialog(rs);
-                }
-                if ui.button("Reset scene").clicked() {
-                    ui.close();
-                    self.set_model(
-                        rs,
-                        "Placeholder figure".into(),
-                        &primitives::placeholder_figure(),
-                    );
-                    self.status = "Scene reset".into();
-                }
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    ui.close();
-                    self.request(PendingAction::Quit);
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                let undo = self.doc.history().undo_label().map(|l| format!("Undo {l}"));
-                if ui
-                    .add_enabled(
-                        undo.is_some(),
-                        egui::Button::new(undo.unwrap_or("Undo".into())).shortcut_text("Ctrl+Z"),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.doc.undo();
-                }
-                let redo = self.doc.history().redo_label().map(|l| format!("Redo {l}"));
-                if ui
-                    .add_enabled(
-                        redo.is_some(),
-                        egui::Button::new(redo.unwrap_or("Redo".into()))
-                            .shortcut_text("Ctrl+Shift+Z"),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.doc.redo();
-                }
-                ui.separator();
-                if ui.button("Add rectangle piece").clicked() {
-                    ui.close();
-                    self.add_piece(PatternCommand::CreateRectangle {
-                        name: "Rectangle".into(),
-                        size: DVec2::new(0.30, 0.20),
-                        transform: Transform2::IDENTITY,
+    fn frame_all(&mut self) {
+        self.camera3d.frame(self.gpu.viewport.bounds());
+        self.frame_canvas();
+    }
+
+    // ------------------------------------------------------------------ bars
+
+    fn top_bar(&mut self, root: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+        egui::Panel::top("menu")
+            .show_separator_line(false)
+            .frame(theme::bar_frame(BAR))
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(29.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+                    theme::brand_mark(ui.painter(), rect);
+                    ui.label(RichText::new("OxyDesigner").strong().size(14.0).color(TEXT));
+                    if self.doc.is_dirty() {
+                        let (dot, resp) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, ACCENT);
+                        resp.on_hover_text("Unsaved changes");
+                    }
+                    ui.separator();
+                    egui::MenuBar::new().ui(ui, |ui| self.menus(ui, rs));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(self.doc.title()).size(12.0).color(TEXT_DIM));
                     });
-                }
-                if ui.button("Add ellipse piece").clicked() {
-                    ui.close();
-                    self.add_piece(PatternCommand::CreateEllipse {
-                        name: "Ellipse".into(),
-                        radii: DVec2::new(0.15, 0.10),
-                        transform: Transform2::IDENTITY,
+                });
+                theme::hairline(ui);
+            });
+    }
+
+    fn workspace_bar(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("workspaces")
+            .show_separator_line(false)
+            .frame(theme::bar_frame(BAR))
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for w in Workspace::ALL {
+                        if theme::workspace_tab(ui, w.label(), w.icon(), self.workspace == w)
+                            .clicked()
+                        {
+                            self.set_workspace(w);
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.trailing_tools(ui);
                     });
-                }
-                let has_pieces = !self.doc.selection.pieces().is_empty();
-                ui.separator();
-                if ui
-                    .add_enabled(has_pieces, egui::Button::new("Rotate 90° left"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.transform_selection(std::f64::consts::FRAC_PI_2, false);
-                }
-                if ui
-                    .add_enabled(has_pieces, egui::Button::new("Rotate 90° right"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.transform_selection(-std::f64::consts::FRAC_PI_2, false);
-                }
-                if ui
-                    .add_enabled(has_pieces, egui::Button::new("Flip horizontally"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.transform_selection(0.0, true);
-                }
-                if ui
-                    .add_enabled(
-                        has_pieces,
-                        egui::Button::new("Delete selected pieces").shortcut_text("Del"),
+                });
+                theme::hairline(ui);
+            });
+    }
+
+    pub(crate) fn set_workspace(&mut self, w: Workspace) {
+        self.workspace = w;
+        match w {
+            Workspace::Sewing => self.tools.set_kind(ToolKind::Sew),
+            _ if self.tools.kind == ToolKind::Sew => self.tools.set_kind(ToolKind::Select),
+            _ => {}
+        }
+    }
+
+    fn trailing_tools(&mut self, ui: &mut egui::Ui) {
+        let running = self.garment.running;
+        let (icon, tip) = if running {
+            (theme::Icon::Pause, "Pause the simulation (Space)")
+        } else {
+            (theme::Icon::Play, "Simulate (Space)")
+        };
+        if theme::icon_button(ui, icon, tip, running, true).clicked() {
+            self.garment.running = !running;
+        }
+        if theme::icon_button(
+            ui,
+            theme::Icon::Reset,
+            "Reset the drape to the arrangement",
+            false,
+            true,
+        )
+        .clicked()
+        {
+            self.garment.reset();
+        }
+        let redo = self.doc.history().redo_label().map(|l| format!("Redo {l}"));
+        if theme::icon_button(
+            ui,
+            theme::Icon::Redo,
+            redo.clone().unwrap_or_else(|| "Redo".into()),
+            false,
+            redo.is_some(),
+        )
+        .clicked()
+        {
+            self.doc.redo();
+        }
+        let undo = self.doc.history().undo_label().map(|l| format!("Undo {l}"));
+        if theme::icon_button(
+            ui,
+            theme::Icon::Undo,
+            undo.clone().unwrap_or_else(|| "Undo".into()),
+            false,
+            undo.is_some(),
+        )
+        .clicked()
+        {
+            self.doc.undo();
+        }
+    }
+
+    fn tool_options(&mut self, root: &mut egui::Ui) {
+        egui::Panel::top("tool-options")
+            .show_separator_line(false)
+            .frame(theme::bar_frame(TOOL_BAR))
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(24.0);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    match self.workspace {
+                        Workspace::Pattern | Workspace::Sewing | Workspace::Fabric => {
+                            ui.label(RichText::new(self.tools.kind.label()).strong().color(TEXT));
+                            if theme::chip(ui, "Grid snap", self.tools.grid_snap, true)
+                                .on_hover_text("Snap to the grid (hold Alt to disable all snapping)")
+                                .clicked()
+                            {
+                                self.tools.grid_snap = !self.tools.grid_snap;
+                            }
+                            ui.add_enabled(
+                                self.tools.grid_snap,
+                                egui::DragValue::new(&mut self.tools.grid_mm)
+                                    .range(0.5..=500.0)
+                                    .suffix(" mm")
+                                    .speed(0.5),
+                            );
+                            if theme::chip(ui, "Sim mesh", self.mesh_preview.enabled, true)
+                                .on_hover_text("Show each piece's simulation mesh")
+                                .clicked()
+                            {
+                                self.mesh_preview.enabled = !self.mesh_preview.enabled;
+                            }
+                            ui.separator();
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(self.tools.kind.hint()).size(11.5).color(TEXT_DIM),
+                                )
+                                .truncate(),
+                            );
+                        }
+                        Workspace::Simulate => {
+                            for t in [Tool3d::Grab, Tool3d::Pin] {
+                                if theme::chip(ui, t.label(), self.garment.tool == t, true).clicked() {
+                                    self.garment.tool = t;
+                                }
+                            }
+                            ui.separator();
+                            let hint = match self.garment.tool {
+                                Tool3d::Grab => {
+                                    "Space plays and pauses · drag cloth in 3D while simulating · drag empty space to orbit"
+                                }
+                                Tool3d::Pin => "Click cloth in 3D to pin or unpin it",
+                            };
+                            ui.add(
+                                egui::Label::new(RichText::new(hint).size(11.5).color(TEXT_DIM))
+                                    .truncate(),
+                            );
+                        }
+                    }
+                });
+                theme::hairline(ui);
+            });
+    }
+
+    fn rail(&mut self, root: &mut egui::Ui) {
+        egui::Panel::left("rail")
+            .exact_size(theme::RAIL_WIDTH)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::RAIL)
+                    .inner_margin(Margin::symmetric(0, 8)),
+            )
+            .show(root, |ui| {
+                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for t in ToolKind::ALL {
+                        let tip = format!("{} ({:?})", t.label(), t.key());
+                        if theme::icon_button(ui, t.icon(), tip, self.tools.kind == t, true)
+                            .clicked()
+                        {
+                            self.tools.set_kind(t);
+                            if t == ToolKind::Sew {
+                                self.workspace = Workspace::Sewing;
+                            }
+                        }
+                    }
+                    ui.add_space(6.0);
+                    for (t, icon, tip) in [
+                        (Tool3d::Grab, theme::Icon::Grab, "Grab cloth in 3D"),
+                        (Tool3d::Pin, theme::Icon::Pin, "Pin cloth in 3D"),
+                    ] {
+                        let on = self.workspace == Workspace::Simulate && self.garment.tool == t;
+                        if theme::icon_button(ui, icon, tip, on, true).clicked() {
+                            self.garment.tool = t;
+                            self.workspace = Workspace::Simulate;
+                        }
+                    }
+                    ui.add_space(6.0);
+                    if theme::icon_button(ui, theme::Icon::Frame, "Frame all (F)", false, true)
+                        .clicked()
+                    {
+                        self.frame_all();
+                    }
+                    if theme::icon_button(
+                        ui,
+                        theme::Icon::Mesh,
+                        "Show the simulation mesh",
+                        self.mesh_preview.enabled,
+                        true,
                     )
                     .clicked()
+                    {
+                        self.mesh_preview.enabled = !self.mesh_preview.enabled;
+                    }
+                });
+            });
+    }
+
+    fn menus(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+        ui.menu_button("File", |ui| {
+            if ui
+                .add(egui::Button::new("New project").shortcut_text("Ctrl+N"))
+                .clicked()
+            {
+                ui.close();
+                self.request(PendingAction::New);
+            }
+            if ui
+                .add(egui::Button::new("Open project…").shortcut_text("Ctrl+O"))
+                .clicked()
+            {
+                ui.close();
+                self.request(PendingAction::Open(None));
+            }
+            if ui
+                .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
+                .clicked()
+            {
+                ui.close();
+                self.save();
+            }
+            if ui
+                .add(egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"))
+                .clicked()
+            {
+                ui.close();
+                self.save_as();
+            }
+            ui.separator();
+            if ui.button("Import avatar mesh…").clicked() {
+                ui.close();
+                self.open_dialog(rs);
+            }
+            if ui.button("Use placeholder avatar").clicked() {
+                ui.close();
+                self.set_model(
+                    rs,
+                    "Placeholder figure".into(),
+                    &primitives::placeholder_figure(),
+                );
+                self.status = "Placeholder avatar restored".into();
+            }
+            ui.separator();
+            if ui.button("Quit").clicked() {
+                ui.close();
+                self.request(PendingAction::Quit);
+            }
+        });
+        ui.menu_button("Edit", |ui| {
+            let undo = self.doc.history().undo_label().map(|l| format!("Undo {l}"));
+            if ui
+                .add_enabled(
+                    undo.is_some(),
+                    egui::Button::new(undo.unwrap_or("Undo".into())).shortcut_text("Ctrl+Z"),
+                )
+                .clicked()
+            {
+                ui.close();
+                self.doc.undo();
+            }
+            let redo = self.doc.history().redo_label().map(|l| format!("Redo {l}"));
+            if ui
+                .add_enabled(
+                    redo.is_some(),
+                    egui::Button::new(redo.unwrap_or("Redo".into())).shortcut_text("Ctrl+Shift+Z"),
+                )
+                .clicked()
+            {
+                ui.close();
+                self.doc.redo();
+            }
+            ui.separator();
+            if ui.button("Add rectangle piece").clicked() {
+                ui.close();
+                self.add_piece(PatternCommand::CreateRectangle {
+                    name: "Rectangle".into(),
+                    size: DVec2::new(0.30, 0.20),
+                    transform: Transform2::IDENTITY,
+                });
+            }
+            if ui.button("Add ellipse piece").clicked() {
+                ui.close();
+                self.add_piece(PatternCommand::CreateEllipse {
+                    name: "Ellipse".into(),
+                    radii: DVec2::new(0.15, 0.10),
+                    transform: Transform2::IDENTITY,
+                });
+            }
+            let has_pieces = !self.doc.selection.pieces().is_empty();
+            ui.separator();
+            for (label, rotate, mirror) in [
+                ("Rotate 90° left", std::f64::consts::FRAC_PI_2, false),
+                ("Rotate 90° right", -std::f64::consts::FRAC_PI_2, false),
+                ("Flip horizontally", 0.0, true),
+            ] {
+                if ui
+                    .add_enabled(has_pieces, egui::Button::new(label))
+                    .clicked()
                 {
                     ui.close();
-                    self.delete_selected();
+                    self.transform_selection(rotate, mirror);
                 }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button("Frame all (F)").clicked() {
+            }
+            if ui
+                .add_enabled(
+                    has_pieces,
+                    egui::Button::new("Delete selected pieces").shortcut_text("Del"),
+                )
+                .clicked()
+            {
+                ui.close();
+                self.delete_selected();
+            }
+        });
+        ui.menu_button("View", |ui| {
+            if ui
+                .add(egui::Button::new("Frame all").shortcut_text("F"))
+                .clicked()
+            {
+                ui.close();
+                self.frame_all();
+            }
+            ui.checkbox(&mut self.gpu.viewport.show_grid, "Ground grid");
+            ui.checkbox(&mut self.mesh_preview.enabled, "Show simulation mesh");
+            ui.checkbox(&mut self.garment.visible, "Show garment in 3D");
+            ui.separator();
+            for w in Workspace::ALL {
+                if ui
+                    .add(egui::Button::new(w.label()).selected(self.workspace == w))
+                    .clicked()
+                {
                     ui.close();
-                    self.camera3d.frame(self.gpu.viewport.bounds());
-                    self.frame_canvas();
+                    self.set_workspace(w);
                 }
-                ui.checkbox(&mut self.gpu.viewport.show_grid, "Ground grid");
-                ui.checkbox(&mut self.mesh_preview.enabled, "Show simulation mesh");
-            });
-            ui.menu_button("Help", |ui| {
-                if ui.button("About OxyDesigner").clicked() {
-                    ui.close();
-                    self.show_about = true;
-                }
-            });
+            }
+        });
+        ui.menu_button("Simulation", |ui| {
+            let running = self.garment.running;
+            if ui
+                .add(
+                    egui::Button::new(if running { "Pause" } else { "Simulate" })
+                        .shortcut_text("Space"),
+                )
+                .clicked()
+            {
+                ui.close();
+                self.garment.running = !running;
+            }
+            if ui.button("Reset drape").clicked() {
+                ui.close();
+                self.garment.reset();
+            }
+            if ui.button("Clear pins").clicked() {
+                ui.close();
+                self.garment.clear_pins();
+            }
+        });
+        ui.menu_button("Help", |ui| {
+            if ui.button("Controls").clicked() {
+                ui.close();
+                self.show_help = true;
+            }
+            if ui.button("About OxyDesigner").clicked() {
+                ui.close();
+                self.show_about = true;
+            }
         });
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if let Some(m) = &self.model {
-                ui.label(format!(
-                    "{} — {} vertices, {} triangles",
-                    m.name, m.vertices, m.triangles
-                ));
-                ui.separator();
-            }
-            let issues = oxy_pattern::lint::lint(self.doc.pattern()).len();
-            ui.label(format!(
-                "{} pieces, {} selected{}",
-                self.doc.pattern().piece_count(),
-                self.doc.selection.len(),
-                if issues > 0 {
-                    format!(", {issues} pattern warnings")
-                } else {
-                    String::new()
-                }
-            ));
-            if self.mesh_preview.enabled {
-                let (v, t, angle, failed) = self.mesh_preview.stats();
-                ui.separator();
-                ui.label(format!(
-                    "mesh: {v} vertices, {t} triangles, min angle {angle:.1}°"
-                ))
-                .on_hover_text("Simulation mesh at each piece's particle distance");
-                if failed > 0 {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(230, 150, 60),
-                        format!("{failed} pieces could not be meshed"),
+    fn status_bar(&self, root: &mut egui::Ui) {
+        egui::Panel::bottom("status")
+            .show_separator_line(false)
+            .frame(theme::bar_frame(BAR).inner_margin(Margin::symmetric(10, 3)))
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let p = self.doc.pattern();
+                    let issues = oxy_pattern::lint::lint(p).len();
+                    let mut stats = format!(
+                        "Pattern · {} pieces · {} seams · {} selected",
+                        p.piece_count(),
+                        p.seams().count(),
+                        self.doc.selection.len()
                     );
-                }
-            }
-            ui.separator();
-            ui.label(&self.status);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let dt = ui.input(|i| i.stable_dt).max(1e-4);
-                ui.label(format!("{:.0} fps", 1.0 / dt));
+                    if let Some(d) = self.garment.drape() {
+                        stats += &format!(" · cloth {} particles", d.world.particle_count());
+                    }
+                    if let Some(m) = &self.model {
+                        stats += &format!(
+                            " · avatar {} ({} verts, {} tris)",
+                            m.name, m.vertices, m.triangles
+                        );
+                    }
+                    if self.mesh_preview.enabled {
+                        let (v, t, angle, _) = self.mesh_preview.stats();
+                        stats += &format!(" · sim mesh {v} v / {t} t, min {angle:.0}°");
+                    }
+                    ui.label(RichText::new(stats).size(11.0).color(TEXT_DIM))
+                        .on_hover_text(
+                            "3D: left-drag orbit · right/middle or Shift-drag pan · wheel zoom\n\
+                             2D: right/middle-drag pan · wheel zoom · F frames",
+                        );
+                    if issues > 0 {
+                        ui.label(
+                            RichText::new(format!("{issues} pattern warnings"))
+                                .size(11.0)
+                                .color(theme::WARN),
+                        );
+                    }
+                    let reserve = 220.0;
+                    let msg_w = (ui.available_width() - reserve).max(16.0);
+                    ui.add_sized(
+                        [msg_w, 16.0],
+                        egui::Label::new(RichText::new(&self.status).size(11.0).color(TEXT_DIM))
+                            .truncate(),
+                    )
+                    .on_hover_text(&self.status);
+                    let running = self.garment.running;
+                    theme::status_dot(ui, running);
+                    let sewing = self.garment.drape().is_some_and(|d| d.world.is_sewing());
+                    let state = match (running, sewing) {
+                        (true, true) => "Sewing",
+                        (true, false) => "Simulating",
+                        (false, _) => "Paused",
+                    };
+                    ui.label(RichText::new(state).size(11.0).color(if running {
+                        TEXT
+                    } else {
+                        TEXT_DIM
+                    }));
+                    ui.label(RichText::new(self.workspace.label()).size(11.0).color(TEXT));
+                    let dt = ui.input(|i| i.stable_dt).max(1e-4);
+                    ui.label(
+                        RichText::new(format!("{:.0} FPS", 1.0 / dt))
+                            .size(11.0)
+                            .color(TEXT_DIM),
+                    );
+                });
             });
-        });
     }
+
+    // ------------------------------------------------------------------ views
 
     fn viewport_3d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let ppp = ui.ctx().pixels_per_point();
 
-        // Navigation: left-drag orbit, right/middle or Shift+left drag pan, scroll zoom.
+        // The garment takes the drag when it grabs cloth; otherwise navigate:
+        // left-drag orbit, right/middle or Shift+left drag pan, scroll zoom.
+        let press = ui.input(|i| i.pointer.press_origin());
+        let used = self.garment.pointer(&response, &self.camera3d, rect, press);
         let shift = ui.input(|i| i.modifiers.shift);
         let delta = response.drag_delta() * ppp;
         let panning = response.dragged_by(egui::PointerButton::Secondary)
@@ -352,7 +756,7 @@ impl OxyApp {
             || (shift && response.dragged_by(egui::PointerButton::Primary));
         if panning {
             self.camera3d.pan(delta.x, delta.y, rect.height() * ppp);
-        } else if response.dragged_by(egui::PointerButton::Primary) {
+        } else if response.dragged_by(egui::PointerButton::Primary) && !used {
             self.camera3d.orbit(-delta.x * 0.008, delta.y * 0.008);
         }
         if response.hovered() {
@@ -360,11 +764,19 @@ impl OxyApp {
             if scroll != 0.0 {
                 self.camera3d.zoom((-scroll * 0.002).exp());
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+            if ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none()) {
                 self.camera3d.frame(self.gpu.viewport.bounds());
             }
         }
 
+        if let Some(msg) = self.garment.update(
+            self.doc.pattern(),
+            &mut self.gpu.viewport,
+            &rs.device,
+            &rs.queue,
+        ) {
+            self.status = msg;
+        }
         self.gpu.pane3d.fit(rs, rect, ppp);
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         self.gpu.viewport.render(
@@ -375,7 +787,20 @@ impl OxyApp {
         );
         rs.queue.submit([encoder.finish()]);
         self.gpu.pane3d.paint(ui, rect);
-        overlay_label(ui, rect, "3D");
+        let painter = ui.painter().with_clip_rect(rect);
+        theme::paint_vignette(&painter, rect);
+        self.garment.overlay(&painter, &self.camera3d, rect);
+        theme::view_badge(&painter, rect.left_top() + egui::vec2(10.0, 8.0), "3D");
+        if !self.garment.running {
+            painter.text(
+                rect.center_bottom() + egui::vec2(0.0, -14.0),
+                egui::Align2::CENTER_BOTTOM,
+                "Press Space to simulate",
+                egui::FontId::proportional(12.0),
+                TEXT_DIM,
+            );
+        }
+        paint_view_border(&painter, rect);
     }
 
     fn canvas_2d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
@@ -412,7 +837,7 @@ impl OxyApp {
             if ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none()) {
                 self.frame_canvas();
             }
-            let backspace_deletes = self.tools.kind == crate::canvas_tools::ToolKind::Select;
+            let backspace_deletes = self.tools.kind == ToolKind::Select;
             if ui.input(|i| {
                 i.key_pressed(egui::Key::Delete)
                     || (backspace_deletes && i.key_pressed(egui::Key::Backspace))
@@ -442,9 +867,35 @@ impl OxyApp {
         self.update_mesh_preview();
         self.draw_mesh_preview(&ui.painter().with_clip_rect(rect), &view);
         self.canvas_overlay(ui, &view);
-        self.toolbar_ui(ui, rect);
-        overlay_label(ui, rect, "2D pattern");
+        let painter = ui.painter().with_clip_rect(rect);
+        theme::view_badge(
+            &painter,
+            rect.left_top() + egui::vec2(10.0, 8.0),
+            "2D pattern",
+        );
+        paint_view_border(&painter, rect);
     }
+}
+
+fn save_png(path: &Path, image: &egui::ColorImage) -> anyhow::Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let [w, h] = image.size;
+    let mut enc = png::Encoder::new(file, w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header()?;
+    let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+    writer.write_image_data(&bytes)?;
+    Ok(())
+}
+
+fn paint_view_border(painter: &egui::Painter, rect: egui::Rect) {
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(theme::RADIUS),
+        egui::Stroke::new(1.0, theme::BORDER),
+        egui::StrokeKind::Inside,
+    );
 }
 
 impl OxyApp {
@@ -483,6 +934,11 @@ impl OxyApp {
             match event {
                 DocEvent::PatternChanged(changes) => {
                     self.mesh_preview.invalidate(&changes.pieces);
+                    // Seams change mesh sampling on both sides: re-mesh them.
+                    if changes.seams_changed {
+                        self.mesh_preview.clear();
+                    }
+                    self.garment.pattern_changed(&changes.pieces);
                     self.canvas_dirty = true;
                 }
                 DocEvent::SelectionChanged => self.canvas_dirty = true,
@@ -492,31 +948,26 @@ impl OxyApp {
             return;
         }
         self.canvas_dirty = false;
-        const PALETTE: [[f32; 3]; 6] = [
-            [0.20, 0.36, 0.58],
-            [0.22, 0.45, 0.40],
-            [0.55, 0.38, 0.22],
-            [0.45, 0.30, 0.55],
-            [0.55, 0.25, 0.30],
-            [0.35, 0.45, 0.20],
-        ];
+        let accent = theme::render_of(ACCENT);
         let pattern = self.doc.pattern();
         let selection = &self.doc.selection;
         let mut shapes: Vec<Shape2d> = pattern
             .pieces()
-            .enumerate()
-            .map(|(i, (id, _))| {
-                let [r, g, b] = PALETTE[i % PALETTE.len()];
+            .map(|(id, piece)| {
+                let fabric = oxy_material::preset_or_default(&piece.fabric);
+                // Fabric colour, toned down so outlines and seams stand out.
+                let c = fabric.color.map(|v| v * 0.45 + 0.06);
                 let selected = selection.contains(SelItem::Piece(id));
+                let alpha = if piece.flags.hidden { 0.35 } else { 0.9 };
                 Shape2d {
                     outline: pattern.outline_polygon(id, 2e-4),
-                    fill: [r, g, b, if selected { 0.95 } else { 0.80 }],
+                    fill: theme::render_rgba(c, if selected { 1.0 } else { alpha }),
                     stroke: if selected {
-                        [1.0, 0.78, 0.25, 1.0]
+                        accent
                     } else {
-                        [0.85, 0.87, 0.9, 1.0]
+                        theme::render_of(theme::TEXT)
                     },
-                    stroke_px: if selected { 2.5 } else { 1.5 },
+                    stroke_px: if selected { 2.5 } else { 1.25 },
                 }
             })
             .collect();
@@ -532,9 +983,9 @@ impl OxyApp {
                 continue;
             };
             let color = if vertex_selected {
-                [1.0, 0.78, 0.25, 1.0]
+                accent
             } else {
-                [0.95, 0.95, 0.95, 1.0]
+                [0.92, 0.94, 0.96, 1.0]
             };
             shapes.push(Shape2d {
                 outline: vec![
@@ -544,22 +995,45 @@ impl OxyApp {
                     c + DVec2::new(-s, s),
                 ],
                 fill: color,
-                stroke: [0.05, 0.05, 0.05, 1.0],
+                stroke: [0.01, 0.012, 0.016, 1.0],
                 stroke_px: 1.0,
             });
         }
         self.gpu.canvas.set_shapes(shapes);
     }
-}
 
-fn overlay_label(ui: &egui::Ui, rect: egui::Rect, text: &str) {
-    ui.painter().text(
-        rect.left_top() + egui::vec2(8.0, 6.0),
-        egui::Align2::LEFT_TOP,
-        text,
-        egui::FontId::proportional(13.0),
-        egui::Color32::from_gray(170),
-    );
+    fn help_window(&mut self, ctx: &egui::Context) {
+        egui::Window::new("Controls")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut self.show_help)
+            .show(ctx, |ui| {
+                egui::Grid::new("help")
+                    .num_columns(2)
+                    .spacing([16.0, 4.0])
+                    .show(ui, |ui| {
+                        for (k, v) in [
+                            ("Space", "Simulate / pause"),
+                            (
+                                "V P R E A B S",
+                                "Select, polygon, rectangle, ellipse, add point, bend, sew",
+                            ),
+                            ("F", "Frame the view under the cursor"),
+                            ("Esc", "Cancel the current tool step"),
+                            ("Del", "Delete selected pieces"),
+                            ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
+                            ("3D left-drag", "Orbit, or grab cloth while simulating"),
+                            ("3D right/middle-drag", "Pan"),
+                            ("2D right/middle-drag", "Pan"),
+                            ("Wheel", "Zoom"),
+                        ] {
+                            ui.label(RichText::new(k).color(TEXT));
+                            ui.label(RichText::new(v).color(TEXT_DIM));
+                            ui.end_row();
+                        }
+                    });
+            });
+    }
 }
 
 impl eframe::App for OxyApp {
@@ -584,13 +1058,15 @@ impl eframe::App for OxyApp {
         }
         self.project_ui(&ui.ctx().clone());
 
-        let (undo, redo) = ui.input_mut(|i| {
+        let typing = ui.ctx().egui_wants_keyboard_input();
+        let (undo, redo, space) = ui.input_mut(|i| {
             let redo = i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
                 egui::Key::Z,
             ) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y);
             let undo = i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z);
-            (undo, redo)
+            let space = !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+            (undo, redo, space)
         });
         if undo {
             self.doc.undo();
@@ -598,31 +1074,51 @@ impl eframe::App for OxyApp {
         if redo {
             self.doc.redo();
         }
+        if space {
+            self.garment.running = !self.garment.running;
+        }
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &rs));
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        self.top_bar(ui, &rs);
+        self.workspace_bar(ui);
+        self.tool_options(ui);
+        self.status_bar(ui);
+        self.rail(ui);
+        self.inspector(ui);
         egui::Panel::right("canvas2d")
             .resizable(true)
-            .default_size(ui.available_width() * 0.45)
+            .default_size(ui.available_width() * 0.48)
             .size_range(200.0..=f32::INFINITY)
-            .frame(egui::Frame::NONE)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::CANVAS)
+                    .inner_margin(Margin::symmetric(3, 6)),
+            )
             .show(ui, |ui| self.canvas_2d(ui, &rs));
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::CANVAS)
+                    .inner_margin(Margin::symmetric(3, 6)),
+            )
             .show(ui, |ui| self.viewport_3d(ui, &rs));
 
+        let ctx = ui.ctx().clone();
+        self.help_window(&ctx);
         if self.show_about {
             egui::Window::new("About OxyDesigner")
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut self.show_about)
-                .show(ui.ctx(), |ui| {
+                .show(&ctx, |ui| {
                     ui.label(format!("OxyDesigner {}", env!("CARGO_PKG_VERSION")));
                     ui.label("Open, clean-room 3D garment design in Rust.");
+                    ui.label("Part of the Oxy family with OxyCharacter and OxyBrush.");
                     ui.label("Licensed under MIT OR Apache-2.0.");
                 });
         }
 
+        self.scripted_screenshot(&ctx);
         // Views are re-rendered every frame; keep animating while the user interacts.
         ui.ctx().request_repaint();
     }

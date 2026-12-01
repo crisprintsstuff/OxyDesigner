@@ -41,6 +41,7 @@ gltf = { version = "1", default-features = false, features = ["import", "utils",
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 egui-wgpu = "0.37"
 rfd = "0.18"
+png = "0.18"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 serde_json = "1"
 directories = "6"

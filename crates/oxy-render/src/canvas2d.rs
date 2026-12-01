@@ -56,6 +56,9 @@ pub struct Canvas2d {
     indices: Option<wgpu::Buffer>,
     index_count: u32,
     pub background: Rgba,
+    /// Minor and major grid line colours (linear RGBA).
+    pub grid_minor: Rgba,
+    pub grid_major: Rgba,
 }
 
 impl Canvas2d {
@@ -163,6 +166,8 @@ impl Canvas2d {
             indices: None,
             index_count: 0,
             background: [0.075, 0.08, 0.09, 1.0],
+            grid_minor: [0.13, 0.14, 0.16, 1.0],
+            grid_major: [0.20, 0.21, 0.24, 1.0],
         }
     }
 
@@ -197,8 +202,8 @@ impl Canvas2d {
             minor: grid_spacing(camera.pixels_per_metre, 10.0) as f32,
             _pad: [0.0; 2],
             background: self.background,
-            minor_color: [0.13, 0.14, 0.16, 1.0],
-            major_color: [0.20, 0.21, 0.24, 1.0],
+            minor_color: self.grid_minor,
+            major_color: self.grid_major,
         };
         queue.write_buffer(&self.grid_uniform, 0, bytemuck::bytes_of(&grid));
         let clip = camera.clip_from_world(view_size);

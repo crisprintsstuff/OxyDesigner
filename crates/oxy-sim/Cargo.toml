@@ -13,3 +13,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+oxy-math.workspace = true
+oxy-collision.workspace = true
+
+[dev-dependencies]
+oxy-mesh.workspace = true

@@ -1,0 +1,35 @@
+OxyDesigner
+===========
+
+This folder contains:
+
+- oxydesigner — the editor (oxydesigner.exe on Windows)
+- LICENSE-MIT, LICENSE-APACHE — licences for the code
+- LICENSE-ROBOTO — licence of the Roboto UI font embedded in the editor
+- PROVENANCE.md — where every bundled asset comes from
+
+The editor needs a GPU driver with Vulkan, Metal or DirectX 12 (Linux also
+needs X11 or Wayland). It starts with a sample garment on a placeholder
+figure: press Space to drape it. Open a project or an avatar mesh with
+File, by dropping a file on the window, or on the command line:
+
+  oxydesigner shirt.oxy
+  oxydesigner body.glb
+  oxydesigner --help
+
+Projects are saved where you choose. Unsaved work is autosaved every two
+minutes to a recovery folder and offered back after a crash:
+
+  Linux:   ~/.local/share/oxydesigner/recovery  (or $XDG_DATA_HOME/oxydesigner)
+  macOS:   ~/Library/Application Support/OxyDesigner/recovery
+  Windows: %LOCALAPPDATA%\OxyDesigner\data\recovery
+
+The programs never connect to the network.
+
+macOS, after copying the app out of the disk image: if macOS says the app is
+damaged or from an unidentified developer, the build was not notarized.
+Right-click the app, choose Open, then Open again. Or, in Terminal:
+
+  xattr -dr com.apple.quarantine /Applications/OxyDesigner.app
+
+The GitHub Release notes for this version have the full install steps.

@@ -4,6 +4,28 @@ This roadmap splits the project into eight phases. Each phase ends at a
 milestone with exit criteria you can demo. The detailed task breakdown lives in
 [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
+## Current status
+
+*Last updated: 2026-12-01.*
+
+- **Phase 0:** done except docking, preferences and the `tracy` feature.
+- **Phase 1:** model, commands, project I/O, drafting tools, snapping and
+  meshing are in; advanced drafting (P1.5) and pattern export (P1.7/P1.8)
+  are open.
+- **Phase 2 (started):** an XPBD solver with anisotropic membrane, dihedral
+  bending, progressive sewing, pins, drag and body/floor contacts with
+  friction, fabric presets, and cylinder/plane arrangement. Missing:
+  self-collision, CCD, SDFs, parallel solving, scene files and the CLI
+  runner, state remapping.
+- **Phase 3 (started):** the app sews (2D sew tool), arranges, simulates and
+  lets you grab and pin cloth; fabrics can be assigned. Missing: the sim
+  thread, 3D sewing, free (N:M) sewing tool, anchors on the avatar, bundled
+  project avatars.
+- The editor shares the Oxy family design language with OxyCharacter
+  (ADR-0007).
+- Release packaging for Linux, Windows and macOS is in place (ADR-0008); no
+  release has been tagged yet.
+
 ## Planning assumptions
 
 - **Team:** 2–4 experienced Rust engineers. At least one has a graphics/physics

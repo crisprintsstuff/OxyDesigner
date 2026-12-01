@@ -9,6 +9,11 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+# The installed editor is `oxydesigner` (`oxycharacter` in the sister app).
+[[bin]]
+name = "oxydesigner"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 
@@ -26,3 +31,7 @@ anyhow.workspace = true
 oxy-pattern.workspace = true
 oxy-doc.workspace = true
 directories.workspace = true
+oxy-material.workspace = true
+oxy-sim.workspace = true
+oxy-collision.workspace = true
+png.workspace = true

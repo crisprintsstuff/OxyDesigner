@@ -117,7 +117,7 @@ fn pattern_json_matches_golden_file() {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
     let mut json = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("pattern.json").unwrap(), &mut json).unwrap();
-    let path = golden_dir().join("pattern_v1_0.json");
+    let path = golden_dir().join("pattern_v1_1.json");
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
         std::fs::write(&path, &json).unwrap();
     }
@@ -126,13 +126,21 @@ fn pattern_json_matches_golden_file() {
     assert_eq!(json, expected, "pattern.json format changed");
 }
 
+/// Format 1.0 had no arrangement or fabric; its pattern.json still reads,
+/// with the defaults a new piece gets.
+#[test]
+fn v1_0_pattern_json_reads_with_defaults() {
+    let json = std::fs::read_to_string(golden_dir().join("pattern_v1_0.json")).unwrap();
+    assert!(!json.contains("arrangement"));
+    let pattern: oxy_pattern::Pattern = serde_json::from_str(&json).unwrap();
+    assert_eq!(&pattern, sample().pattern());
+}
+
 /// A project saved by format 1.0 keeps opening in later builds.
 #[test]
 fn opens_checked_in_v1_0_project() {
+    // Never regenerated: it must stay a file written by format 1.0.
     let path = golden_dir().join("sample_v1_0.oxy");
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
-        project::save_to_path(sample().pattern(), &path).unwrap();
-    }
     let doc = Document::open(&path).unwrap();
     assert_eq!(doc.pattern(), sample().pattern());
     assert_eq!(doc.title(), "sample_v1_0");
