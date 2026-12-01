@@ -1,7 +1,7 @@
 //! Headless OxyDesigner command-line tool (P2.8, started).
 //!
 //! ```text
-//! oxy-cli drape <project.oxy | --sample> [--avatar MESH] [--seconds S]
+//! oxy-cli drape <project.oxy | --sample[=NAME]> [--avatar MESH] [--seconds S]
 //!               [--export OUT.obj] [--no-self-collision]
 //! oxy-cli --version | --help
 //! ```
@@ -27,7 +27,8 @@ oxy-cli drape <project.oxy | --sample> [options]
 Simulate a project's garment on an avatar and print metrics.
 
 Options:
-  --sample             use the built-in starter garment instead of a project
+  --sample[=NAME]      use a starter garment instead of a project:
+                       tank-top (default) or t-shirt
   --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: placeholder figure
   --seconds S          simulated time (default 4)
   --export OUT.obj     write the draped garment as OBJ + MTL
@@ -39,7 +40,8 @@ Options:
 #[derive(Debug, Default, PartialEq)]
 struct DrapeArgs {
     project: Option<PathBuf>,
-    sample: bool,
+    /// Starter garment name, when no project is given.
+    sample: Option<String>,
     avatar: Option<PathBuf>,
     seconds: f32,
     export: Option<PathBuf>,
@@ -73,7 +75,17 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().with_context(|| format!("{name} needs a value"));
         match a.as_str() {
-            "--sample" => d.sample = true,
+            "--sample" => d.sample = Some("tank-top".into()),
+            s if s.starts_with("--sample=") => {
+                let name = &s["--sample=".len()..];
+                if !oxy_doc::sample::NAMES.contains(&name) {
+                    bail!(
+                        "unknown sample `{name}` (expected one of {:?})",
+                        oxy_doc::sample::NAMES
+                    );
+                }
+                d.sample = Some(name.to_owned());
+            }
             "--avatar" => d.avatar = Some(value("--avatar")?.into()),
             "--seconds" => {
                 let v = value("--seconds")?;
@@ -89,7 +101,7 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
             _ => bail!("only one project can be given"),
         }
     }
-    if d.sample == d.project.is_some() {
+    if d.sample.is_some() == d.project.is_some() {
         bail!("give either a project file or --sample");
     }
     Ok(Cmd::Drape(d))
@@ -99,7 +111,10 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
 fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     let doc = match &a.project {
         Some(p) => Document::open(p).with_context(|| format!("opening {}", p.display()))?,
-        None => oxy_doc::sample::tank_top(),
+        None => {
+            let name = a.sample.as_deref().unwrap_or("tank-top");
+            oxy_doc::sample::by_name(name).with_context(|| format!("unknown sample `{name}`"))?
+        }
     };
     let avatar = match &a.avatar {
         Some(p) => {
@@ -201,6 +216,11 @@ mod tests {
         assert!(parse(&args("drape a.oxy --sample")).is_err());
         assert!(parse(&args("drape --sample --seconds -1")).is_err());
         assert!(parse(&args("frobnicate")).is_err());
+        assert!(parse(&args("drape --sample=gown")).is_err());
+        let Cmd::Drape(d) = parse(&args("drape --sample=t-shirt")).unwrap() else {
+            panic!("expected drape");
+        };
+        assert_eq!(d.sample.as_deref(), Some("t-shirt"));
         assert!(matches!(parse(&args("--version")).unwrap(), Cmd::Print(_)));
     }
 
@@ -209,7 +229,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("top.obj");
         let line = run_drape(&DrapeArgs {
-            sample: true,
+            sample: Some("tank-top".into()),
             seconds: 0.25,
             export: Some(out.clone()),
             self_collision: true,
