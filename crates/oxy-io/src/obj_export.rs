@@ -111,7 +111,7 @@ pub fn write_mtl<W: Write>(w: &mut W, pieces: &[ExportPiece]) -> io::Result<()> 
     Ok(())
 }
 
-fn write_atomic(
+pub(crate) fn write_atomic(
     path: &Path,
     f: impl FnOnce(&mut io::BufWriter<std::fs::File>) -> io::Result<()>,
 ) -> io::Result<()> {
