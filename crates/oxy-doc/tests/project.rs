@@ -117,7 +117,7 @@ fn pattern_json_matches_golden_file() {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
     let mut json = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("pattern.json").unwrap(), &mut json).unwrap();
-    let path = golden_dir().join("pattern_v1_1.json");
+    let path = golden_dir().join("pattern_v1_2.json");
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
         std::fs::write(&path, &json).unwrap();
     }
@@ -134,6 +134,16 @@ fn v1_0_pattern_json_reads_with_defaults() {
     assert!(!json.contains("arrangement"));
     let pattern: oxy_pattern::Pattern = serde_json::from_str(&json).unwrap();
     assert_eq!(&pattern, sample().pattern());
+}
+
+/// Format 1.1 had no arrangement tilt; its pattern.json still reads, and
+/// tilt stays out of the file while it is zero.
+#[test]
+fn v1_1_pattern_json_reads_and_matches_current_output() {
+    let json = std::fs::read_to_string(golden_dir().join("pattern_v1_1.json")).unwrap();
+    let pattern: oxy_pattern::Pattern = serde_json::from_str(&json).unwrap();
+    assert_eq!(&pattern, sample().pattern());
+    assert!(!json.contains("tilt"));
 }
 
 /// A project saved by format 1.0 keeps opening in later builds.
@@ -279,4 +289,25 @@ proptest! {
             let _ = oxy_pattern::lint::lint(&p);
         }
     }
+}
+
+#[test]
+fn arrangement_tilt_survives_save_and_load() {
+    let mut doc = sample();
+    let p = doc.pattern().pieces().next().unwrap().0;
+    let arrangement = oxy_pattern::Arrangement {
+        tilt: 0.7,
+        ..oxy_pattern::Arrangement::default()
+    };
+    doc.execute(&C::SetArrangement(p, arrangement)).unwrap();
+    let bytes = to_bytes(doc.pattern());
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes.clone())).unwrap();
+    let mut json = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("pattern.json").unwrap(), &mut json).unwrap();
+    assert!(
+        json.contains("\"tilt\": 0.7"),
+        "tilt missing from pattern.json"
+    );
+    let back = project::read_project(Cursor::new(bytes)).unwrap();
+    assert_eq!(back.piece(p).unwrap().arrangement.tilt, 0.7);
 }
