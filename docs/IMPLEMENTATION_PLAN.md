@@ -54,6 +54,10 @@ Conventions for every WP:
 ### P0.4 App shell (2 ew)
 - [x] `oxy-app`: eframe (winit + egui + wgpu); side-by-side 3D and 2D
       panes with a resizable split; menu bar; status bar; `tracing` logs
+- [x] Oxy family shell (ADR-0007): workspace tabs (Pattern, Sewing, Fabric,
+      Simulate), tool rail, tool-options bar, inspector cards, status bar,
+      Roboto and painted icons; scripted `--workspace/--simulate/--frames/
+      --screenshot` options for headless screenshots
 - [ ] Docking with `egui_dock` (waiting for an egui 0.37-compatible release)
 - [ ] Preferences file; `tracy` feature
 - [ ] Re-enable eframe's `accesskit` (screen readers) once its Linux D-Bus
@@ -153,33 +157,36 @@ Conventions for every WP:
 ## Phase 2 — Cloth Simulation Core (parallel with Phase 1)
 
 ### P2.1 Sim data model & mesh builder (3 ew) — deps: P0.2
-- [ ] `ClothState` / `ClothTopology` (SIMULATION §2.1); build from a set of
-      `PieceMesh` + 3D placement transforms
-- [ ] Lumped masses, rest matrices with grain rotation, bend pairs, edges
-- [ ] Graph colouring for membrane & bend constraints
+- [x] `oxy_sim::ClothWorld` (AoS for now, not the SoA of SIMULATION §2.1);
+      `oxy_doc::drape::build` meshes pieces and places them by their arrangement
+- [x] Lumped masses, rest matrices with grain rotation, bend pairs
+- [ ] Graph colouring for membrane & bend constraints (solver is serial
+      Gauss–Seidel today)
 - **AC:** colouring validity test (no two constraints in a colour share a particle).
 
 ### P2.2 XPBD integrator (4 ew) — deps: P2.1
-- [ ] Substep loop (SIMULATION §3), gravity, damping, velocity update
-- [ ] Membrane constraint (anisotropic StVK rows, buckling ratio)
-- [ ] Bending constraint (quadratic isometric + dihedral w/ rest angle)
-- [ ] Pins, drag, attach constraints; parallel per-colour solving
-- [ ] NaN guard + rollback (ARCHITECTURE §6)
+- [x] Substep loop (SIMULATION §3), gravity, damping, velocity update
+- [x] Membrane constraint (anisotropic weft/warp stretch + shear rows in the
+      grain frame, buckling ratio)
+- [x] Bending constraint: dihedral with rest angle (FD-checked gradient);
+      the quadratic isometric variant is not done
+- [x] Pins and drag; [ ] attach constraints; [ ] parallel per-colour solving
+- [x] NaN guard + rollback (ARCHITECTURE §6)
 - **AC:** gradient FD tests; hanging sheet & resolution-independence tests
   (TESTING §2).
 
 ### P2.3 Fabric model (2 ew) — deps: P2.2
-- [ ] `oxy-material::Fabric` with units; UI mapping curves; nonlinear
-      stretch table; 12 project-authored presets
+- [x] `oxy-material::Fabric` with units; 8 project-authored presets
+- [ ] UI mapping curves; nonlinear stretch table; 12 presets
 - [ ] Cantilever & tensile validation scenes
 - **AC:** TESTING §3 cantilever within ±10%, tensile within ±5%.
 
 ### P2.4 Body collision (6 ew) — deps: P2.2
-- [ ] `oxy-collision::Bvh` (SAH build, refit, closest-point, ray, CCD
-      queries)
+- [x] `oxy-collision::TriangleBvh` (median split, closest-point queries);
+      [ ] SAH build, refit, ray and CCD queries
 - [ ] Narrow-band SDF bake (sparse bricks), trilinear sampling + gradient
-- [ ] Particle–body contacts with thickness & friction; triangle–body-vertex
-      contacts; CCD fallback
+- [x] Particle–body contacts with thickness & friction, floor plane;
+      [ ] triangle–body-vertex contacts; [ ] CCD fallback
 - **AC:** projectile and sheet-on-sphere/box scenes: zero penetrations; 10k
   particle contact step < 3 ms.
 
@@ -193,14 +200,17 @@ Conventions for every WP:
   5 s; performance budget 40% of step time at 15k particles.
 
 ### P2.6 Sewing (4 ew) — deps: P2.2, P1.6 (seam sampling)
-- [ ] Seam parameter matching; vertex-vertex and vertex-edge seam constraints
-- [ ] Sewing phase (progressive closure), seam fold angle, gather ratio
+- [x] Seam parameter matching by rest arc length (N:M sides);
+      vertex-to-point seam links (`oxy_sim::pair_sides`)
+- [x] Sewing phase (progressive closure; gravity held until seams close);
+      [ ] seam fold angle, gather ratio
 - [ ] Mesh-time seam sampling hooks in `oxy-mesh`
 - **AC:** sewn-tube-around-cylinder test (TESTING §2).
 
 ### P2.7 Arrangement (2 ew) — deps: P2.1
-- [ ] Plane & cylinder wrap placement (SIMULATION §7); anchor data type in
-      `oxy-avatar`
+- [x] Plane & cylinder wrap placement (SIMULATION §7) as
+      `oxy_pattern::Arrangement` on each piece (format 1.1)
+- [ ] Anchor data type in `oxy-avatar`
 - **AC:** two panels wrapped around a cylinder at clearance 3 cm without intersection.
 
 ### P2.8 Headless tooling (3 ew) — deps: P2.2
@@ -221,13 +231,17 @@ Conventions for every WP:
 ## Phase 3 — Integration: Sew & Drape (Alpha)
 
 ### P3.1 Sim thread & app integration (3 ew)
-- [ ] Sim thread, control messages, triple buffer, play/pause/step/reset UI
-- [ ] Dirty-piece re-mesh pipeline on `DocEvent`s, with remap (P2.9)
+- [x] Play/pause/reset UI (Space), sim on the UI thread
+- [ ] Sim thread, control messages, triple buffer
+- [x] Dirty-piece rebuild on `DocEvent`s: unchanged pieces keep their drape
+      and pins, changed pieces restart from their arrangement; [ ] remap (P2.9)
 - **AC:** UI stays ≥ 60 fps while the sim runs at full load.
 
 ### P3.2 Sewing tools (4 ew)
-- [ ] Segment Sew, Free Sew (N:M), Edit Seam, Reverse, Delete; in 2D and 3D
-- [ ] Seam rendering in both views; seam length mismatch display
+- [x] Segment sew in 2D (sew tool, `S`), reverse and delete in the
+      inspector; [ ] free sew (N:M) tool, edit seam, 3D sewing
+- [x] Seam rendering in 2D with matching marks; seam length difference in
+      the inspector; [ ] seams in 3D
 - **AC:** sew a T-shirt (shoulders, sides, sleeves) in < 3 minutes.
 
 ### P3.3 Avatar (4 ew)
@@ -238,14 +252,15 @@ Conventions for every WP:
 - **AC:** user places all T-shirt pieces with the anchor tool in < 1 minute.
 
 ### P3.4 3D interaction (4 ew)
-- [ ] Particle picking (ID buffer), drag while simulating, pin (click/box),
-      freeze/unfreeze, hide/show pieces, reset to arrangement
+- [x] Particle picking (CPU ray test), drag while simulating, pin by click,
+      freeze/unfreeze, hide/show pieces, reset to arrangement;
+      [ ] ID-buffer picking, box pin
 - [ ] Undo integration for pins & 3D placement commands
 - **AC:** drag is stable (no explosion) at 10× gravity pull.
 
 ### P3.5 Fabric panel (2 ew)
-- [ ] Fabric library, assign to pieces, parameter sliders with live update,
-      colour
+- [x] Fabric library, assign to pieces, colour in 2D and 3D;
+      [ ] parameter sliders with live update
 - **AC:** changing bending stiffness visibly changes drape within 1 s.
 
 ### P3.6 Alpha hardening (3 ew)

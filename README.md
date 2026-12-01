@@ -5,10 +5,11 @@ simulation application. You draft 2D sewing patterns, sew them together, drape
 them on a 3D avatar with a physically based cloth solver, then render, animate
 and export the result.
 
-> **Status:** Pre-alpha, early Phase 1. The app shows a 3D viewport (with
-> OBJ/glTF import) and a 2D pattern canvas where you can select and move
-> pieces and points, add simple pieces, and undo/redo. There is no drafting
-> toolset or simulation yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status:** Pre-alpha. You can draft pieces in 2D, sew edges together,
+> assign fabrics, arrange pieces around an avatar and drape them with the
+> cloth solver, grabbing and pinning cloth while it runs. Self-collision,
+> 3D sewing, trims, export and animation are not there yet. See
+> [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
 > affiliated with, endorsed by, or derived from the source code, binaries,
@@ -112,7 +113,32 @@ cargo test --workspace
 cargo run -p oxy-app --release              # open the app
 cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 cargo run -p oxy-app --release -- shirt.oxy # open a project
+# headless screenshot of a workspace after 240 simulated frames:
+cargo run -p oxy-app --release -- --workspace simulate --simulate --frames 240 --screenshot out.png
 ```
+
+The editor shares the Oxy family look with
+[OxyCharacter](https://github.com/crisprintsstuff/OxyCharacter): workspace
+tabs along the top (**Pattern**, **Sewing**, **Fabric**, **Simulate**), the
+tool rail on the left, the 3D view and 2D pattern canvas in the middle, and an
+inspector (a browser card above a properties card) on the right. It starts
+with a sleeveless top sewn at the sides and shoulders on a placeholder
+figure: press **Space** to drape it.
+
+- **Pattern:** draw and edit pieces; the inspector sets each piece's name,
+  particle distance, grainline, seam allowance, layer, and hidden/frozen
+  state, and lists pattern checks.
+- **Sewing:** the sew tool (`S`) sews one edge to another: click an edge near
+  where the seam starts, then the matching edge near the same end. Seams are
+  drawn in colour with matching marks; the inspector shows side lengths and
+  reverses or deletes seams.
+- **Fabric:** pick a preset (jersey, poplin, denim, silk, wool, chiffon,
+  fleece, leather) and assign it to the selected or all pieces.
+- **Simulate:** place each piece in front of, behind or beside the avatar
+  (angle, height, distance, wrap or flat), run and pause the simulation
+  (`Space`), reset the drape, and tune substeps, sewing speed, damping,
+  gravity and the floor. In 3D, the **Grab** tool drags cloth while it
+  simulates and the **Pin** tool pins or unpins cloth with a click.
 
 In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
 pans, scroll zooms, `F` frames everything. **2D canvas** — a toolbar on the

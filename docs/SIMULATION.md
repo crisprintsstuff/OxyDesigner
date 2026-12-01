@@ -3,6 +3,14 @@
 This document specifies the `oxy-sim`, `oxy-collision` and `oxy-sim-gpu` design.
 All methods come from publicly available academic literature, listed in §13.
 
+**Implemented so far** (`oxy-sim`, `oxy-collision`, `oxy_doc::drape`):
+§3 substepped XPBD (serial, one iteration), §4.1 membrane rows with
+buckling, §4.2 dihedral bending, §6 sewing with progressive closure,
+§7 cylinder/plane arrangement, §8.1 particle–body contacts against a
+triangle BVH plus the floor, pins and drag. Gravity is held while seams
+close and then ramps in. Not yet: self-collision, CCD, SDFs, graph
+colouring, nonlinear stretch, attach/tack, remapping (§9).
+
 ## 1. Requirements
 
 | Requirement | Target |
