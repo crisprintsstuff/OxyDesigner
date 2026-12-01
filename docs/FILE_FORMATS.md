@@ -92,7 +92,7 @@ Companion formats (same container style, subset of entries):
 
 | Format | Contents | Phase |
 |--------|----------|-------|
-| OBJ (+MTL) | Garment mesh: single or thick, per-piece groups, UVs | 4 |
+| OBJ (+MTL) | Garment mesh: single or thick, per-piece groups, UVs. **Implemented:** single layer, one group and material per piece, UVs = rest positions in metres, Kd from the fabric colour; `.mtl` written beside the `.obj`, both atomically | 4 |
 | glTF 2.0 / GLB | Meshes, PBR materials, textures, optional avatar, morph-target or skinned export | 4 |
 | USD (`.usda`) | Meshes, materials (UsdPreviewSurface), time-sampled points for animation | 4 / 6 |
 | PC2 / MDD | Point caches for animation | 6 |

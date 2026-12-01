@@ -7,9 +7,12 @@ All methods come from publicly available academic literature, listed in §13.
 §3 substepped XPBD (serial, one iteration), §4.1 membrane rows with
 buckling, §4.2 dihedral bending, §6 sewing with progressive closure,
 §7 cylinder/plane arrangement, §8.1 particle–body contacts against a
-triangle BVH plus the floor, pins and drag. Gravity is held while seams
-close and then ramps in. Not yet: self-collision, CCD, SDFs, graph
-colouring, nonlinear stretch, attach/tack, remapping (§9).
+triangle BVH plus the floor, §8.2 vertex–face self-collision (spatial hash,
+side kept from the substep start, two-hop topology exclusion across seams,
+off while sewing), pins and drag. Gravity is held while seams close and
+then ramps in. Not yet: edge–edge self-contacts, layer ordering, CCD,
+intersection recovery, SDFs, graph colouring, nonlinear stretch,
+attach/tack, remapping (§9).
 
 ## 1. Requirements
 

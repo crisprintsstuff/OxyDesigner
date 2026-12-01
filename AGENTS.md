@@ -31,14 +31,15 @@ crates/
   oxy-mesh       TriMesh, constrained Delaunay + refinement, primitives          (no GPU)
   oxy-material   Fabric parameters in physical units, presets                    (no GPU)
   oxy-collision  triangle BVH, closest-point queries                             (no GPU)
-  oxy-sim        XPBD cloth: membrane, bending, seams, pins, drag, contacts      (no GPU)
+  oxy-sim        XPBD cloth: membrane, bending, seams, pins, drag, body and
+                 self contacts                                                   (no GPU)
   oxy-avatar     avatars (placeholder crate)                                     (no GPU)
   oxy-doc        Document, commands, undo/redo, selection, .oxy projects,
                  drape builder (pattern → ClothWorld), sample garments           (no GPU)
-  oxy-io         OBJ/glTF mesh import                                            (no GPU)
+  oxy-io         OBJ/glTF mesh import, OBJ + MTL garment export                  (no GPU)
   oxy-render     wgpu offscreen views: 3D viewport and 2D pattern canvas
   oxy-app        eframe + egui editor, binary `oxydesigner`
-  oxy-cli        headless tool (stub until P2.8)
+  oxy-cli        headless tool: `oxy-cli drape` (simulate, metrics, export)
 assets/          fonts/ (Roboto) and PROVENANCE.md (the asset ledger)
 docs/            design docs, adr/, release-notes/
 tools/release/   packaging, verification, signing, installer, icon
@@ -61,6 +62,8 @@ cargo run --release -p oxy-app                     # the editor
 cargo run --release -p oxy-app -- shirt.oxy        # open a project
 cargo run --release -p oxy-app -- --workspace simulate --simulate --frames 240 --screenshot out.png
 cargo test -p oxy-doc --release --lib tank_top     # the starter garment drapes (slow in debug)
+cargo run -p oxy-cli --release -- drape --sample   # headless drape metrics (ms/step, seam gap, contacts)
+cargo test -p oxy-doc --release --lib tank_top_metrics -- --ignored --nocapture   # with/without self-collision
 UPDATE_GOLDEN=1 cargo test -p oxy-doc --test project   # accept an intentional pattern.json change
 ```
 
