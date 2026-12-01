@@ -1,5 +1,6 @@
-//! 2D canvas tools (P1.4): select/move, polygon, rectangle, ellipse, add
-//! point and bend, with snapping, typed measurements and on-canvas overlays.
+//! 2D canvas tools (P1.4, P3.2): select/move, polygon, rectangle, ellipse,
+//! add point, bend and sew, with snapping, typed measurements and on-canvas
+//! overlays.
 //!
 //! Input handling turns pointer and keyboard events into document commands.
 //! Overlays (previews, handles, snap markers, labels, notches, grainlines,
@@ -10,9 +11,10 @@ use eframe::egui::{self, Color32, Pos2, Stroke};
 use oxy_doc::{PatternCommand, SelItem};
 use oxy_math::{Curve2, DVec2, Transform2, offset_polyline};
 use oxy_pattern::snap::{self, SnapKind, SnapSettings, Snapped};
-use oxy_pattern::{EdgeId, EdgeShape, Hit, PieceId, VertexId, ops};
+use oxy_pattern::{EdgeId, EdgeShape, Hit, PieceId, SeamId, SeamSegment, VertexId, ops};
 
 use crate::app::OxyApp;
+use crate::theme;
 
 /// The active canvas tool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,17 +26,32 @@ pub enum ToolKind {
     Ellipse,
     AddPoint,
     Bend,
+    /// Click one edge, then the edge to sew it to.
+    Sew,
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 6] = [
+    pub const ALL: [ToolKind; 7] = [
         Self::Select,
         Self::Polygon,
         Self::Rectangle,
         Self::Ellipse,
         Self::AddPoint,
         Self::Bend,
+        Self::Sew,
     ];
+
+    pub fn icon(self) -> theme::Icon {
+        match self {
+            Self::Select => theme::Icon::Select,
+            Self::Polygon => theme::Icon::Polygon,
+            Self::Rectangle => theme::Icon::Rectangle,
+            Self::Ellipse => theme::Icon::Ellipse,
+            Self::AddPoint => theme::Icon::AddPoint,
+            Self::Bend => theme::Icon::Bend,
+            Self::Sew => theme::Icon::Sew,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -44,6 +61,7 @@ impl ToolKind {
             Self::Ellipse => "Ellipse",
             Self::AddPoint => "Add point",
             Self::Bend => "Bend",
+            Self::Sew => "Sew",
         }
     }
 
@@ -55,10 +73,11 @@ impl ToolKind {
             Self::Ellipse => egui::Key::E,
             Self::AddPoint => egui::Key::A,
             Self::Bend => egui::Key::B,
+            Self::Sew => egui::Key::S,
         }
     }
 
-    fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
             Self::Select => {
                 "Click to select · drag to move · drag empty space to box-select · drag curve handles to reshape"
@@ -70,11 +89,15 @@ impl ToolKind {
             Self::Ellipse => "Drag from the centre · Shift: circle · or type RX x RY in mm + Enter",
             Self::AddPoint => "Click on an edge to insert a point",
             Self::Bend => "Drag an edge to curve it through the cursor",
+            Self::Sew => {
+                "Click an edge near where the seam starts, then the edge to sew it to (same end) · Esc cancels"
+            }
         }
     }
 
+    /// Tools that place points (snap marker and numeric entry).
     fn draws(self) -> bool {
-        !matches!(self, Self::Select)
+        !matches!(self, Self::Select | Self::Sew)
     }
 }
 
@@ -121,6 +144,10 @@ pub struct ToolState {
     hover: Option<Snapped>,
     /// Edge under the cursor (select tool), for the length label.
     hover_edge: Option<EdgeId>,
+    /// First side picked by the sew tool.
+    pub sew_first: Option<SeamSegment>,
+    /// Seam highlighted in the inspector.
+    pub selected_seam: Option<SeamId>,
     cursor_world: DVec2,
 }
 
@@ -135,6 +162,8 @@ impl Default for ToolState {
             grid_mm: 10.0,
             hover: None,
             hover_edge: None,
+            sew_first: None,
+            selected_seam: None,
             cursor_world: DVec2::ZERO,
         }
     }
@@ -151,6 +180,7 @@ impl ToolState {
         self.polygon.clear();
         self.drag = None;
         self.typed.clear();
+        self.sew_first = None;
     }
 }
 
@@ -207,10 +237,20 @@ pub fn parse_dims_mm(s: &str) -> Option<DVec2> {
     parts.next().is_none().then_some(DVec2::new(a, b))
 }
 
-const SNAP_COLOR: Color32 = Color32::from_rgb(80, 220, 255);
-const PREVIEW_COLOR: Color32 = Color32::from_rgb(255, 200, 70);
-const HANDLE_COLOR: Color32 = Color32::from_rgb(255, 200, 70);
-const LABEL_BG: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 200);
+const SNAP_COLOR: Color32 = Color32::from_rgb(120, 182, 240);
+const PREVIEW_COLOR: Color32 = theme::ACCENT;
+const HANDLE_COLOR: Color32 = theme::ACCENT;
+const LABEL_BG: Color32 = Color32::from_rgba_premultiplied(18, 22, 30, 220);
+
+/// Seam colours, cycled per seam (original choice, readable on the canvas).
+pub const SEAM_COLORS: [Color32; 6] = [
+    Color32::from_rgb(240, 160, 90),
+    Color32::from_rgb(120, 200, 170),
+    Color32::from_rgb(140, 170, 240),
+    Color32::from_rgb(230, 130, 170),
+    Color32::from_rgb(210, 200, 110),
+    Color32::from_rgb(170, 140, 230),
+];
 
 impl OxyApp {
     fn snap_settings(&self, view: &View) -> SnapSettings {
@@ -247,6 +287,7 @@ impl OxyApp {
                 if self.tools.drag.is_some()
                     || !self.tools.polygon.is_empty()
                     || !self.tools.typed.is_empty()
+                    || self.tools.sew_first.is_some()
                 {
                     self.tools.cancel();
                 } else {
@@ -321,6 +362,7 @@ impl OxyApp {
                 }
             }
             ToolKind::Bend => self.bend_tool(response, view, cursor, origin),
+            ToolKind::Sew => self.sew_tool(response, view, cursor),
         }
 
         if response.drag_stopped() {
@@ -707,6 +749,67 @@ impl OxyApp {
 
     /// Rotate (radians, counter-clockwise) or mirror the selected pieces
     /// about the centre of their combined bounds, as one undo step.
+    /// The edge under `cursor` as a seam side starting at its nearer end.
+    fn sew_side_at(&self, view: &View, cursor: DVec2) -> Option<SeamSegment> {
+        match self.doc.pattern().hit_test(cursor, view.world_len(8.0)) {
+            Some(Hit::Edge(edge, u)) => Some(if u <= 0.5 {
+                SeamSegment {
+                    edge,
+                    u0: 0.0,
+                    u1: 1.0,
+                }
+            } else {
+                SeamSegment {
+                    edge,
+                    u0: 1.0,
+                    u1: 0.0,
+                }
+            }),
+            _ => None,
+        }
+    }
+
+    fn sew_tool(&mut self, response: &egui::Response, view: &View, cursor: DVec2) {
+        if !response.clicked() {
+            return;
+        }
+        let Some(side) = self.sew_side_at(view, cursor) else {
+            self.status = "Click on an edge to sew".into();
+            return;
+        };
+        match self.tools.sew_first.take() {
+            None => {
+                self.tools.sew_first = Some(side);
+                self.status = "Now click the edge to sew it to, near the matching end".into();
+            }
+            Some(first) if first.edge == side.edge => {
+                self.status = "An edge cannot be sewn to itself".into();
+            }
+            Some(first) => {
+                let cmd = PatternCommand::AddSeam {
+                    side_a: vec![first],
+                    side_b: vec![side],
+                    reversed: false,
+                };
+                match self.doc.execute(&cmd) {
+                    Ok(_) => {
+                        let p = self.doc.pattern();
+                        let la = p.seam_side_length(&[first]);
+                        let lb = p.seam_side_length(&[side]);
+                        self.status = format!(
+                            "Sewn: {} to {} (difference {})",
+                            fmt_mm(la),
+                            fmt_mm(lb),
+                            fmt_mm((la - lb).abs())
+                        );
+                        self.tools.selected_seam = self.doc.pattern().seams().last().map(|s| s.0);
+                    }
+                    Err(e) => self.status = format!("Could not sew: {e}"),
+                }
+            }
+        }
+    }
+
     pub fn transform_selection(&mut self, rotate: f64, mirror: bool) {
         let p = self.doc.pattern();
         let pieces = self.doc.selection.pieces();
@@ -742,14 +845,124 @@ impl OxyApp {
     /// Draw piece annotations, handles, previews, snap markers and labels.
     pub fn canvas_overlay(&self, ui: &egui::Ui, view: &View) {
         let painter = ui.painter().with_clip_rect(view.rect);
+        self.draw_seams(&painter, view);
         self.draw_annotations(&painter, view);
         self.draw_handles(&painter, view);
         self.draw_tool_preview(&painter, view);
     }
 
+    /// Canvas position of normalised arc length `s` along a seam side.
+    fn side_point(&self, side: &[SeamSegment], s: f64) -> Option<DVec2> {
+        let p = self.doc.pattern();
+        let total = p.seam_side_length(side);
+        let mut target = s.clamp(0.0, 1.0) * total;
+        for (k, seg) in side.iter().enumerate() {
+            let len = p.edge_length(seg.edge)? * (seg.u1 - seg.u0).abs();
+            if target <= len || k + 1 == side.len() {
+                let f = if len > 0.0 {
+                    (target / len).min(1.0)
+                } else {
+                    0.0
+                };
+                let u = seg.u0 + (seg.u1 - seg.u0) * f;
+                let e = p.edge(seg.edge)?;
+                let curve = p.edge_curve(seg.edge)?;
+                let local = curve.eval(curve.t_at_length(u * curve.length()));
+                return Some(p.piece(e.piece)?.transform.apply_point(local));
+            }
+            target -= len;
+        }
+        None
+    }
+
+    /// Canvas polyline of one seam segment.
+    fn segment_polyline(&self, seg: &SeamSegment, view: &View) -> Vec<Pos2> {
+        let p = self.doc.pattern();
+        let (Some(e), Some(curve)) = (p.edge(seg.edge), p.edge_curve(seg.edge)) else {
+            return Vec::new();
+        };
+        let Some(piece) = p.piece(e.piece) else {
+            return Vec::new();
+        };
+        let len = curve.length();
+        (0..=24)
+            .map(|k| {
+                let u = seg.u0 + (seg.u1 - seg.u0) * f64::from(k) / 24.0;
+                let local = curve.eval(curve.t_at_length(u * len));
+                view.to_screen(piece.transform.apply_point(local))
+            })
+            .collect()
+    }
+
+    /// Seams: both sides in the seam's colour, with dashed connectors
+    /// between matching points (start, middle, end).
+    fn draw_seams(&self, painter: &egui::Painter, view: &View) {
+        let p = self.doc.pattern();
+        for (i, (id, seam)) in p.seams().enumerate() {
+            let selected = self.tools.selected_seam == Some(id);
+            let color = SEAM_COLORS[i % SEAM_COLORS.len()];
+            let width = if selected { 4.0 } else { 2.5 };
+            for seg in seam.side_a.iter().chain(&seam.side_b) {
+                let pts = self.segment_polyline(seg, view);
+                painter.add(egui::Shape::line(pts.clone(), Stroke::new(width, color)));
+                // Direction: a small dot where the side starts.
+                if let Some(first) = pts.first() {
+                    painter.circle_filled(*first, width + 0.5, color);
+                }
+            }
+            // Matching marks: always on the selected seam, on all seams while
+            // sewing, otherwise none (they would clutter drafting).
+            let ticks: &[f64] = if selected {
+                &[0.0, 0.25, 0.5, 0.75, 1.0]
+            } else if self.workspace == crate::app::Workspace::Sewing {
+                &[0.0, 0.5, 1.0]
+            } else {
+                &[]
+            };
+            for &s in ticks {
+                let sb = if seam.reversed { 1.0 - s } else { s };
+                if let (Some(a), Some(b)) = (
+                    self.side_point(&seam.side_a, s),
+                    self.side_point(&seam.side_b, sb),
+                ) {
+                    painter.extend(egui::Shape::dashed_line(
+                        &[view.to_screen(a), view.to_screen(b)],
+                        Stroke::new(1.0, color.gamma_multiply(if selected { 0.9 } else { 0.55 })),
+                        6.0,
+                        4.0,
+                    ));
+                }
+            }
+        }
+        // Sew tool: the hovered edge, and the first side picked so far.
+        if self.tools.kind == ToolKind::Sew {
+            if let Some(e) = self.tools.hover_edge {
+                let seg = SeamSegment::whole(e);
+                let pts = self.segment_polyline(&seg, view);
+                painter.add(egui::Shape::line(
+                    pts,
+                    Stroke::new(3.0, theme::ACCENT.gamma_multiply(0.6)),
+                ));
+            }
+            if let Some(first) = &self.tools.sew_first {
+                let pts = self.segment_polyline(first, view);
+                if let Some(start) = pts.first().copied() {
+                    painter.add(egui::Shape::line(pts, Stroke::new(4.0, theme::ACCENT)));
+                    painter.circle_filled(start, 5.0, theme::ACCENT);
+                    painter.extend(egui::Shape::dashed_line(
+                        &[start, view.to_screen(self.tools.cursor_world)],
+                        Stroke::new(1.2, theme::ACCENT),
+                        6.0,
+                        4.0,
+                    ));
+                }
+            }
+        }
+    }
+
     fn draw_annotations(&self, painter: &egui::Painter, view: &View) {
         let p = self.doc.pattern();
-        let thin = Stroke::new(1.0, Color32::from_gray(225));
+        let thin = Stroke::new(1.0, theme::TEXT);
         for (id, piece) in p.pieces() {
             let t = piece.transform;
             // Seam allowance: dashed offset of each edge that has one,
@@ -769,7 +982,7 @@ impl OxyApp {
                     .collect();
                 painter.extend(egui::Shape::dashed_line(
                     &pts,
-                    Stroke::new(1.0, Color32::from_gray(200)),
+                    Stroke::new(1.0, theme::TEXT_DIM),
                     5.0,
                     3.0,
                 ));
@@ -794,7 +1007,7 @@ impl OxyApp {
                     };
                     let a = view.to_screen(at);
                     let b = view.to_screen(at + inward * view.world_len(7.0));
-                    painter.line_segment([a, b], Stroke::new(1.5, Color32::WHITE));
+                    painter.line_segment([a, b], Stroke::new(1.5, theme::TEXT));
                 }
             }
             // Grainline (double arrow) and name at the piece centre.
@@ -823,7 +1036,7 @@ impl OxyApp {
                 egui::Align2::LEFT_CENTER,
                 &piece.name,
                 egui::FontId::proportional(12.0),
-                Color32::from_gray(235),
+                theme::TEXT,
             );
         }
     }
@@ -832,12 +1045,7 @@ impl OxyApp {
         for (_, _, anchor, c) in self.handles() {
             let (a, h) = (view.to_screen(anchor), view.to_screen(c));
             painter.line_segment([a, h], Stroke::new(1.0, HANDLE_COLOR.gamma_multiply(0.7)));
-            painter.circle(
-                h,
-                4.0,
-                Color32::from_gray(20),
-                Stroke::new(1.5, HANDLE_COLOR),
-            );
+            painter.circle(h, 4.0, theme::CANVAS, Stroke::new(1.5, HANDLE_COLOR));
         }
     }
 
@@ -966,47 +1174,6 @@ impl OxyApp {
             painter.rect_filled(r, 3.0, LABEL_BG);
             painter.galley(pos, galley, Color32::WHITE);
         }
-
-        // Tool hint along the bottom of the canvas.
-        painter.text(
-            view.rect.left_bottom() + egui::vec2(8.0, -6.0),
-            egui::Align2::LEFT_BOTTOM,
-            self.tools.kind.hint(),
-            egui::FontId::proportional(11.5),
-            Color32::from_gray(150),
-        );
-    }
-
-    /// Floating toolbar in the top-left corner of the canvas.
-    pub fn toolbar_ui(&mut self, ui: &egui::Ui, rect: egui::Rect) {
-        egui::Area::new(egui::Id::unique("canvas-toolbar"))
-            .fixed_pos(rect.left_top() + egui::vec2(8.0, 24.0))
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for t in ToolKind::ALL {
-                            let key = format!("{:?}", t.key());
-                            let resp = ui
-                                .selectable_label(self.tools.kind == t, t.label())
-                                .on_hover_text(format!("{} ({key})", t.label()));
-                            if resp.clicked() {
-                                self.tools.set_kind(t);
-                            }
-                        }
-                        ui.separator();
-                        ui.checkbox(&mut self.tools.grid_snap, "Grid");
-                        ui.add_enabled(
-                            self.tools.grid_snap,
-                            egui::DragValue::new(&mut self.tools.grid_mm)
-                                .range(0.5..=500.0)
-                                .suffix(" mm")
-                                .speed(0.5),
-                        )
-                        .on_hover_text("Grid snap spacing (hold Alt to disable snapping)");
-                    });
-                });
-            });
     }
 }
 
