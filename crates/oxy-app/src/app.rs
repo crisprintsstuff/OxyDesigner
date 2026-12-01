@@ -286,16 +286,17 @@ impl OxyApp {
         let stem = self.doc.title();
         let picked = rfd::FileDialog::new()
             .set_title("Export garment")
+            .add_filter("glTF binary", &["glb"])
             .add_filter("Wavefront OBJ", &["obj"])
-            .set_file_name(format!("{stem}.obj"))
+            .set_file_name(format!("{stem}.glb"))
             .save_file();
         let Some(mut path) = picked else {
             return;
         };
         if path.extension().is_none() {
-            path.set_extension("obj");
+            path.set_extension("glb");
         }
-        self.status = match oxy_io::obj_export::save_obj(&path, &pieces) {
+        self.status = match oxy_io::export_garment(&path, &pieces) {
             Ok(()) => format!("Exported {} pieces to {}", pieces.len(), path.display()),
             Err(e) => format!("Export failed: {e}"),
         };
@@ -578,9 +579,9 @@ impl OxyApp {
             if ui
                 .add_enabled(
                     self.garment.drape().is_some(),
-                    egui::Button::new("Export garment (OBJ)…"),
+                    egui::Button::new("Export garment…"),
                 )
-                .on_hover_text("Save the draped garment as OBJ + MTL (metres, Y up)")
+                .on_hover_text("Save the draped garment as glTF (.glb) or OBJ + MTL (metres, Y up)")
                 .clicked()
             {
                 ui.close();

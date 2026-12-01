@@ -2,14 +2,14 @@
 //!
 //! ```text
 //! oxy-cli drape <project.oxy | --sample[=NAME]> [--avatar MESH] [--seconds S]
-//!               [--export OUT.obj] [--no-self-collision]
+//!               [--export OUT.glb | OUT.obj] [--no-self-collision]
 //! oxy-cli --version | --help
 //! ```
 //!
 //! `drape` builds the cloth from the project's pieces, arrangement, fabrics
 //! and seams, simulates it on the avatar (the placeholder figure unless
 //! `--avatar` is given), prints one line of metrics and optionally exports the
-//! result as OBJ + MTL. It is deterministic: the same inputs give the same
+//! result as glTF binary or OBJ + MTL. It is deterministic: the same inputs give the same
 //! output.
 
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ Options:
                        tank-top (default) or t-shirt
   --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: placeholder figure
   --seconds S          simulated time (default 4)
-  --export OUT.obj     write the draped garment as OBJ + MTL
+  --export OUT         write the draped garment: OUT.glb (glTF) or OUT.obj (+ .mtl)
   --no-self-collision  disable cloth–cloth collision
   --version            print the version
   --help               print this help
@@ -141,7 +141,7 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     }
     let ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(steps);
     if let Some(out) = &a.export {
-        oxy_io::obj_export::save_obj(out, &d.export_pieces(doc.pattern()))
+        oxy_io::export_garment(out, &d.export_pieces(doc.pattern()))
             .with_context(|| format!("writing {}", out.display()))?;
     }
     let p = d.world.positions();
@@ -240,5 +240,16 @@ mod tests {
         let mesh = oxy_io::import_mesh(&out).unwrap();
         assert!(mesh.triangle_count() > 1000);
         assert!(dir.path().join("top.mtl").exists());
+        // The same drape as glTF.
+        let glb = dir.path().join("top.glb");
+        run_drape(&DrapeArgs {
+            sample: Some("t-shirt".into()),
+            seconds: 0.1,
+            export: Some(glb.clone()),
+            self_collision: true,
+            ..DrapeArgs::default()
+        })
+        .unwrap();
+        assert!(oxy_io::import_mesh(&glb).unwrap().triangle_count() > 1000);
     }
 }
