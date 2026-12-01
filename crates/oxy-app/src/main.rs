@@ -9,6 +9,8 @@
 //! `--workspace pattern|sewing|fabric|simulate`, `--simulate`,
 //! `--select-first`, `--select-seam`, `--mesh-preview`, `--frames N`,
 //! `--screenshot out.png` (saved after N frames, then the app quits).
+//! `--version` and `--help` print and exit without opening a window (release
+//! checks run them on machines without a GPU).
 
 mod app;
 mod canvas_tools;
@@ -32,6 +34,45 @@ pub struct Script {
     /// Frames to run before taking the screenshot.
     pub frames: u32,
     pub screenshot: Option<PathBuf>,
+}
+
+const HELP: &str = "\
+oxydesigner [FILE] [OPTIONS]
+
+FILE                 a project (.oxy) or an avatar mesh (.obj, .gltf, .glb)
+
+Options:
+  --workspace NAME   pattern, sewing, fabric or simulate
+  --simulate         start the cloth simulation
+  --select-first     select the first piece
+  --select-seam      select the first seam
+  --mesh-preview     show the simulation mesh
+  --frames N         frames to run before --screenshot (default 30)
+  --screenshot PNG   save a screenshot after N frames, then quit
+  --version          print the version and exit
+  --help             print this help and exit
+";
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq)]
+enum Run {
+    App(Option<PathBuf>, Script),
+    Print(String),
+}
+
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Run, String> {
+    let args: Vec<String> = args.into_iter().collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        return Ok(Run::Print(format!(
+            "OxyDesigner {}",
+            env!("CARGO_PKG_VERSION")
+        )));
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        return Ok(Run::Print(HELP.trim_end().to_owned()));
+    }
+    let (path, script) = parse_args(args)?;
+    Ok(Run::App(path, script))
 }
 
 /// Split arguments into the file to open and the scripted options.
@@ -79,7 +120,13 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     let (initial_path, script) =
-        parse_args(std::env::args().skip(1)).map_err(|e| anyhow::anyhow!(e))?;
+        match parse(std::env::args().skip(1)).map_err(|e| anyhow::anyhow!("{e}\n\n{HELP}"))? {
+            Run::App(path, script) => (path, script),
+            Run::Print(text) => {
+                println!("{text}");
+                return Ok(());
+            }
+        };
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: eframe::egui::ViewportBuilder::default()
@@ -120,6 +167,22 @@ mod tests {
         assert!(s.simulate);
         assert_eq!(s.frames, 90);
         assert_eq!(s.screenshot, Some(PathBuf::from("a.png")));
+    }
+
+    #[test]
+    fn version_and_help_print_without_a_window() {
+        assert_eq!(
+            parse(args("--frames 3 --version")).unwrap(),
+            Run::Print(format!("OxyDesigner {}", env!("CARGO_PKG_VERSION")))
+        );
+        let Run::Print(help) = parse(args("--help")).unwrap() else {
+            panic!("help should print");
+        };
+        assert!(help.contains("--screenshot"));
+        assert!(matches!(
+            parse(args("a.oxy")).unwrap(),
+            Run::App(Some(_), _)
+        ));
     }
 
     #[test]
