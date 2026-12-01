@@ -24,7 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS runs natively in macos.yml (after merges, nightly, on demand)
+        # and is cross-checked below on every PR: hosted macOS runners can
+        # go unavailable for hours, and that must not block pull requests.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +46,23 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then export OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan; fi
           cargo test --workspace
+
+  macos-check:
+    name: clippy (macOS target, on Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-apple-darwin
+      # Compiles every crate (including wgpu's Metal backend and other
+      # macOS-only code paths) for Apple Silicon without linking, so it needs
+      # no Mac. Tests run natively in macos.yml.
+      - run: cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings
 
   release-scripts:
     name: release scripts

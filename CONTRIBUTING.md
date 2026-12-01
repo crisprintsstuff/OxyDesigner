@@ -26,6 +26,12 @@ cargo run -p oxy-app --release --features tracy   # profile
 
 - Branch from `main`; keep PRs focused (< ~600 lines of diff where possible).
 - All CI checks must pass; at least one maintainer review is required.
+- CI on a PR builds and tests on Linux and Windows, and cross-checks macOS
+  (clippy for `aarch64-apple-darwin`, run on Linux). Native macOS tests run
+  in the separate **macOS** workflow after each merge to `main`, nightly, and
+  on demand (Actions tab → macOS → Run workflow), because hosted macOS
+  runners are sometimes unavailable for hours and must not block PRs. If it
+  fails on `main`, fix it in the next PR.
 - Add tests with every change. Solver changes must include scene-metric
   results before and after.
 - Keep docs current in the same PR: [CHANGELOG.md](CHANGELOG.md)

@@ -167,6 +167,12 @@ you need there as an issue.
   on a real GPU, on Windows/macOS or with a particular avatar unless it was
   run there.
 - If CI fails because a new Rust release added lints, fix the code.
+- **CI layout.** PRs run Linux and Windows tests plus a macOS *cross-check*
+  (`clippy --target aarch64-apple-darwin` on Linux). Native macOS tests are
+  in `.github/workflows/macos.yml` (push to `main`, nightly,
+  `workflow_dispatch`); after a merge, check that run and fix a failure in
+  the next PR. A job cancelled with "not acquired by Runner" is GitHub
+  capacity, not the code: re-run it once at most.
 
 ## Environment notes for cloud agents
 

@@ -43,6 +43,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   `.github/workflows/release.yml`.
 
 ### Changed
+- CI: pull requests no longer wait for a hosted macOS runner. They get a
+  macOS-target clippy cross-check on Linux; native macOS tests run after
+  merges, nightly and on demand (`macos.yml`).
 - Project format 1.1: pieces gain optional `arrangement` and `fabric`
   fields; format 1.2 adds the optional arrangement `tilt`. Files from 1.0
   and 1.1 still open.

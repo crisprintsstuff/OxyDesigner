@@ -22,7 +22,9 @@ Conventions for every WP:
       in whitelisted crates)
 - [x] `rust-toolchain.toml` (stable, pinned minor), `rustfmt.toml`,
       `clippy.toml`, `deny.toml`, `.editorconfig`
-- [x] GitHub Actions: matrix {ubuntu, windows, macos} × {fmt, clippy, test},
+- [x] GitHub Actions: {ubuntu, windows} × {fmt, clippy, test} on every PR,
+      macOS cross-checked on Linux per PR and tested natively in `macos.yml`
+      (after merges, nightly, on demand),
       `cargo deny`, doc build, cache (`Swatinem/rust-cache`)
 - [x] `xtask` crate: `cargo xtask ci`
 - [ ] `cargo xtask scenes`, `cargo xtask dist`

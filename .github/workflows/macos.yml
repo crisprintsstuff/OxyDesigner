@@ -1,0 +1,40 @@
+# Native macOS clippy + tests.
+#
+# Not part of pull-request CI: hosted macOS runners can be unavailable for
+# hours ("job was not acquired by Runner"), which used to block every PR.
+# PRs get a cross-compiled clippy check for the macOS target instead (ci.yml,
+# "clippy (macOS target, on Linux)"). This workflow runs the real thing after
+# each merge to main, nightly, and on demand from the Actions tab; the release
+# workflow also builds and verifies on macOS before anything is published.
+
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  clippy-test:
+    name: clippy + test (macos-15)
+    # Same Apple Silicon image as the release workflow.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
