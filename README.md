@@ -8,8 +8,8 @@ and export the result.
 > **Status:** Pre-alpha. You can draft pieces in 2D, sew edges together,
 > assign fabrics, arrange pieces around an avatar and drape them with the
 > cloth solver (with cloth–cloth collision), grabbing and pinning cloth while
-> it runs, and export the result as OBJ. 3D sewing, layering, trims, glTF
-> export and animation are not there yet. See
+> it runs, and export the result as glTF or OBJ. 3D sewing, layering, trims
+> and animation are not there yet. See
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Clean-room notice:** OxyDesigner is an independent project. It is not
@@ -114,8 +114,8 @@ cargo test --workspace
 cargo run -p oxy-app --release              # open the app (binary: oxydesigner)
 cargo run -p oxy-app --release -- body.glb  # open with a mesh loaded
 cargo run -p oxy-app --release -- shirt.oxy # open a project
-# headless drape with metrics, exported as OBJ + MTL:
-cargo run -p oxy-cli --release -- drape shirt.oxy --avatar body.glb --seconds 4 --export shirt-draped.obj
+# headless drape with metrics, exported as glTF (or .obj for OBJ + MTL):
+cargo run -p oxy-cli --release -- drape shirt.oxy --avatar body.glb --seconds 4 --export shirt-draped.glb
 cargo run -p oxy-cli --release -- drape --sample=t-shirt
 # headless screenshot of a workspace after 240 simulated frames:
 cargo run -p oxy-app --release -- --workspace simulate --simulate --frames 240 --screenshot out.png
@@ -147,8 +147,9 @@ placeholder figure: press **Space** to drape it.
   (`Space`), reset the drape, and tune substeps, sewing speed, damping,
   gravity, the floor and self-collision. In 3D, the **Grab** tool drags
   cloth while it simulates and the **Pin** tool pins or unpins cloth with a
-  click. *File → Export garment (OBJ)…* saves the drape with per-piece
-  groups, UVs at real scale and fabric colours.
+  click. *File → Export garment…* saves the drape as glTF (`.glb`, the
+  default) or OBJ + MTL, with one part per piece, UVs at real scale and
+  fabric colours.
 
 In the app: **3D view** — left-drag orbits, right/middle-drag or Shift+drag
 pans, scroll zooms, `F` frames everything. **2D canvas** — a toolbar on the

@@ -284,7 +284,7 @@ Conventions for every WP:
 | P4.1 Fabric rendering | Sheen BRDF, double-sided, normal/roughness maps, opacity, texture transform per piece, print/graphic placement (decals in UV space) | 4 |
 | P4.2 Viewport quality | Cascaded shadows, SSAO, TAA/MSAA option, tonemapping, HDR environment, thickness extrusion, topstitch instancing | 5 |
 | P4.3 Analysis maps | Strain (per axis), stress, contact pressure, fit map colour scales + legend | 2 |
-| P4.4 Exporters | ~~OBJ+MTL~~ (done: per-piece groups, UVs in metres, fabric colours; File → Export garment and `oxy-cli drape --export`), glTF/GLB (materials, textures, optional avatar), USDA; options (FILE_FORMATS §3.1); UV atlas packing | 6 |
+| P4.4 Exporters | ~~OBJ+MTL~~ and ~~glTF/GLB~~ (done: per-piece groups/meshes, UVs in metres, fabric colours; File → Export garment and `oxy-cli drape --export`; GLB checked by the Khronos validator in CI); still open: textures in glTF, avatar in the export (materials, textures, optional avatar), USDA; options (FILE_FORMATS §3.1); UV atlas packing | 6 |
 | P4.5 Captures | Screenshot at N× resolution, transparent background, turntable PNG sequence | 1 |
 | P4.6 Visual regression CI | Headless render tests on Linux | 2 |
 

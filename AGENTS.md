@@ -36,13 +36,14 @@ crates/
   oxy-avatar     avatars (placeholder crate)                                     (no GPU)
   oxy-doc        Document, commands, undo/redo, selection, .oxy projects,
                  drape builder (pattern → ClothWorld), sample garments           (no GPU)
-  oxy-io         OBJ/glTF mesh import, OBJ + MTL garment export                  (no GPU)
+  oxy-io         OBJ/glTF mesh import, glTF (.glb) and OBJ + MTL garment export  (no GPU)
   oxy-render     wgpu offscreen views: 3D viewport and 2D pattern canvas
   oxy-app        eframe + egui editor, binary `oxydesigner`
   oxy-cli        headless tool: `oxy-cli drape` (simulate, metrics, export)
 assets/          fonts/ (Roboto) and PROVENANCE.md (the asset ledger)
 docs/            design docs, adr/, release-notes/
 tools/release/   packaging, verification, signing, installer, icon
+tools/validate-gltf/  Khronos glTF validator harness (npm)
 xtask/           `cargo xtask ci`
 ```
 
@@ -65,6 +66,8 @@ cargo test -p oxy-doc --release --lib drapes       # the starter garments drape 
 cargo run -p oxy-cli --release -- drape --sample=t-shirt   # headless drape metrics (ms/step, seam gap, contacts)
 cargo test -p oxy-doc --release --lib tank_top_metrics -- --ignored --nocapture   # with/without self-collision
 UPDATE_GOLDEN=1 cargo test -p oxy-doc --test project   # accept an intentional pattern.json change
+cargo run -p oxy-cli --release -- drape --sample=t-shirt --export /tmp/t.glb && \
+  (cd tools/validate-gltf && npm install && node validate.mjs /tmp/t.glb)   # glTF validity
 ```
 
 **Look at a screenshot whenever you change rendering or UI**; tests alone
@@ -101,6 +104,9 @@ scratch; incremental builds are seconds.
    repositories or not at all. Icons are original geometry drawn in code.
 8. **Colours for the wgpu views are display values** (`theme::render_rgba`);
    converting theme colours to linear first makes the views far too dark.
+   glTF material colours, by contrast, are linear (`glb_export` converts).
+9. **glTF output stays valid.** Garment `.glb` exports must pass the Khronos
+   validator with 0 errors and 0 warnings (`tools/validate-gltf`, run in CI).
 
 ## Hard rules
 

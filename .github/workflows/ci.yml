@@ -54,6 +54,24 @@ jobs:
       - run: shellcheck tools/release/*.sh
       - run: python3 -I tools/release/make_icon.py && git diff --exit-code tools/release/oxydesigner.png
 
+  gltf:
+    name: glTF export validates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Drape the starter T-shirt briefly, export it, and require 0 errors
+      # and 0 warnings from the Khronos glTF validator.
+      - run: cargo run -p oxy-cli -- drape --sample=t-shirt --seconds 0.5 --export t-shirt.glb
+      - run: npm install --no-audit --no-fund
+        working-directory: tools/validate-gltf
+      - run: node validate.mjs ../../t-shirt.glb
+        working-directory: tools/validate-gltf
+
   deny:
     runs-on: ubuntu-latest
     steps:

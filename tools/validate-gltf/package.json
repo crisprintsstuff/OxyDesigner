@@ -1,0 +1,10 @@
+{
+  "name": "oxydesigner-gltf-checks",
+  "private": true,
+  "description": "Independent check for exported .glb garments with the Khronos glTF validator.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "gltf-validator": "^2.0.0-dev.3.10"
+  }
+}

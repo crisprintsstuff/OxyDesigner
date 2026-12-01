@@ -17,6 +17,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 - Cloth–cloth (self) collision: vertex–triangle contacts that keep cloth on
   the side it started on; off while seams close; toggle in Simulate.
 - Export the draped garment as OBJ + MTL (File → Export garment).
+- glTF binary (`.glb`) garment export: one mesh, node and double-sided PBR
+  material per piece, UVs at real scale; the default in File → Export
+  garment and chosen by extension in `oxy-cli drape --export`. CI checks
+  every export with the Khronos validator.
 - `oxy-cli drape` simulates a project (or the starter garment) on an avatar
   headlessly, prints metrics and can export the result.
 - Multi-edge (N:M) sewing in the sew tool: Shift-click adds edges to the
