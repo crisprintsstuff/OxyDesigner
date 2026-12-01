@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Margin, RichText};
 use oxy_doc::{DocEvent, Document, PatternCommand, SelItem};
-use oxy_math::{DVec2, Transform2, Vec3};
+use oxy_math::{DVec2, Transform2};
 use oxy_mesh::{TriMesh, primitives};
 use oxy_pattern::Hit;
 use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
@@ -224,12 +224,9 @@ impl OxyApp {
     }
 
     fn load_mesh(&mut self, rs: &egui_wgpu::RenderState, path: &Path) {
-        match oxy_io::import_mesh(path) {
-            Ok(mut mesh) => {
-                // Many assets are authored in centimetres; a body taller than
-                // 10 m is almost certainly not in metres.
-                if mesh.bounds().size().max_element() > 10.0 {
-                    mesh.scale_translate(0.01, Vec3::ZERO);
+        match oxy_io::import_avatar(path) {
+            Ok((mesh, scaled)) => {
+                if scaled {
                     tracing::info!("scaled {} from centimetres to metres", path.display());
                 }
                 let name = path.file_name().map_or_else(
@@ -254,6 +251,30 @@ impl OxyApp {
         if let Some(path) = picked {
             self.load_mesh(rs, &path);
         }
+    }
+
+    /// Save the current drape as OBJ + MTL (File menu).
+    fn export_garment(&mut self) {
+        let Some(drape) = self.garment.drape() else {
+            return;
+        };
+        let pieces = drape.export_pieces(self.doc.pattern());
+        let stem = self.doc.title();
+        let picked = rfd::FileDialog::new()
+            .set_title("Export garment")
+            .add_filter("Wavefront OBJ", &["obj"])
+            .set_file_name(format!("{stem}.obj"))
+            .save_file();
+        let Some(mut path) = picked else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("obj");
+        }
+        self.status = match oxy_io::obj_export::save_obj(&path, &pieces) {
+            Ok(()) => format!("Exported {} pieces to {}", pieces.len(), path.display()),
+            Err(e) => format!("Export failed: {e}"),
+        };
     }
 
     fn frame_canvas(&mut self) {
@@ -529,6 +550,17 @@ impl OxyApp {
             if ui.button("Import avatar mesh…").clicked() {
                 ui.close();
                 self.open_dialog(rs);
+            }
+            if ui
+                .add_enabled(
+                    self.garment.drape().is_some(),
+                    egui::Button::new("Export garment (OBJ)…"),
+                )
+                .on_hover_text("Save the draped garment as OBJ + MTL (metres, Y up)")
+                .clicked()
+            {
+                ui.close();
+                self.export_garment();
             }
             if ui.button("Use placeholder avatar").clicked() {
                 ui.close();

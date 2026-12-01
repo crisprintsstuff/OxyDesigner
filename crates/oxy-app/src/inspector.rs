@@ -666,7 +666,7 @@ impl OxyApp {
                     .changed();
                 ui.end_row();
             });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let s = &mut self.garment.settings;
             let gravity_on = s.gravity.y != 0.0;
             if theme::chip(ui, "Gravity", gravity_on, true).clicked() {
@@ -675,6 +675,13 @@ impl OxyApp {
             }
             if theme::chip(ui, "Floor", s.floor, true).clicked() {
                 s.floor = !s.floor;
+                changed = true;
+            }
+            if theme::chip(ui, "Self collision", s.self_collision, true)
+                .on_hover_text("Keep cloth from passing through cloth (starts once seams close)")
+                .clicked()
+            {
+                s.self_collision = !s.self_collision;
                 changed = true;
             }
             if theme::chip(ui, "Show garment", self.garment.visible, true).clicked() {
@@ -688,10 +695,11 @@ impl OxyApp {
             let st = d.world.last_stats();
             ui.add_space(4.0);
             let line = format!(
-                "{} particles · {} seam links · {} contacts\nwidest seam gap {} · {:.1} s simulated{}",
+                "{} particles · {} seam links · {} contacts ({} cloth)\nwidest seam gap {} · {:.1} s simulated{}",
                 d.world.particle_count(),
                 d.world.seam_link_count(),
                 st.contacts,
+                st.self_contacts,
                 fmt_mm(f64::from(st.max_seam_gap)),
                 d.world.time(),
                 if d.world.pinned_count() > 0 {
