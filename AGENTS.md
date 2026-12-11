@@ -70,8 +70,8 @@ cargo run -p oxy-cli --release -- drape --sample=t-shirt --export /tmp/t.glb && 
   (cd tools/validate-gltf && npm install && node validate.mjs /tmp/t.glb)   # glTF validity
 ```
 
-**Look at a screenshot whenever you change rendering or UI**; tests alone
-don't show visual regressions. Release builds take a few minutes from
+For rendering and UI changes, review a screenshot and run the affected
+[desktop smoke checks](docs/TESTING_AND_VALIDATION.md#desktop-smoke-test). Release builds take a few minutes from
 scratch; incremental builds are seconds.
 
 ## Architecture invariants (do not break)

@@ -2,22 +2,27 @@
 //! uploads the draped meshes to the viewport, and handles grabbing and
 //! pinning cloth in the 3D view.
 //!
-//! The simulation runs on the UI thread, one 1/60 s step per frame, which
-//! keeps a few thousand particles interactive. The dedicated sim thread of
-//! `docs/ARCHITECTURE.md` §4.1 comes with P3.1.
+//! A worker owns the solver. The editor submits bounded batches and renders
+//! the latest completed frame for the current pattern revision.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc;
+use std::time::Instant;
 
 use eframe::egui;
 use oxy_collision::TriangleBvh;
 use oxy_doc::drape::{self, Drape};
+use oxy_io::obj_export::ExportPiece;
 use oxy_math::{Mat4, Vec3, Vec4};
 use oxy_mesh::TriMesh;
 use oxy_pattern::{Pattern, PieceId};
 use oxy_render::{MeshHandle, OrbitCamera, Viewport3d};
-use oxy_sim::SimSettings;
+use oxy_sim::{SimSettings, StepStats};
 
 use crate::theme;
+
+const SIM_STEP: f64 = 1.0 / 60.0;
+const MAX_STEPS: usize = 4;
 
 /// Tools that act in the 3D view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,9 +45,19 @@ impl Tool3d {
 
 #[derive(Debug)]
 pub struct Garment {
-    drape: Option<Drape>,
+    frame: Option<DrapeFrame>,
+    export: Vec<ExportPiece>,
+    worker: Worker,
+    in_flight: bool,
+    frame_revision: Option<u64>,
+    revision: u64,
+    last_tick: Instant,
+    accumulated: f64,
+    was_running: bool,
+    drag: Option<(u32, Vec3)>,
+    pins: Vec<PinEdit>,
     handles: Vec<MeshHandle>,
-    /// Rebuild before the next frame.
+    /// The worker needs a new pattern snapshot.
     dirty: bool,
     /// Pieces whose drape must restart from their arrangement.
     reset_pieces: BTreeSet<PieceId>,
@@ -60,7 +75,17 @@ pub struct Garment {
 impl Default for Garment {
     fn default() -> Self {
         Self {
-            drape: None,
+            frame: None,
+            export: Vec::new(),
+            worker: Worker::start(),
+            in_flight: false,
+            frame_revision: None,
+            revision: 0,
+            last_tick: Instant::now(),
+            accumulated: 0.0,
+            was_running: false,
+            drag: None,
+            pins: Vec::new(),
             handles: Vec::new(),
             dirty: true,
             reset_pieces: BTreeSet::new(),
@@ -72,6 +97,172 @@ impl Default for Garment {
             body: None,
             grab: None,
         }
+    }
+}
+
+/// One bounded batch from the editor. The worker owns the solver world.
+struct Work {
+    revision: u64,
+    rebuild: Option<Rebuild>,
+    settings: SimSettings,
+    steps: usize,
+    drag: Option<(u32, Vec3)>,
+    pins: Vec<PinEdit>,
+}
+
+struct Rebuild {
+    pattern: Pattern,
+    body: Option<TriangleBvh>,
+    reset_all: bool,
+    reset_pieces: BTreeSet<PieceId>,
+}
+
+#[derive(Debug)]
+enum PinEdit {
+    Toggle(u32),
+    Clear,
+}
+
+#[derive(Debug)]
+pub struct DrapeFrame {
+    pub stats: StepStats,
+    pub time: f32,
+    pub seam_links: usize,
+    pub sewing: bool,
+    positions: Vec<Vec3>,
+    pinned: Vec<u32>,
+    meshes: Vec<(Vec<Vec3>, Vec<Vec3>)>,
+}
+
+impl DrapeFrame {
+    pub fn particle_count(&self) -> usize {
+        self.positions.len()
+    }
+
+    pub fn pinned_count(&self) -> usize {
+        self.pinned.len()
+    }
+}
+
+struct Completed {
+    revision: u64,
+    topology: Option<Vec<ExportPiece>>,
+    frame: DrapeFrame,
+    message: Option<String>,
+}
+
+#[derive(Debug)]
+struct Worker {
+    jobs: mpsc::Sender<Work>,
+    results: mpsc::Receiver<Completed>,
+}
+
+impl Worker {
+    fn start() -> Self {
+        let (jobs, requests) = mpsc::channel();
+        let (responses, results) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut drape = None;
+            while let Ok(work) = requests.recv() {
+                let result = simulate(&mut drape, work);
+                if responses.send(result).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { jobs, results }
+    }
+}
+
+fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
+    let mut message = None;
+    let topology = work.rebuild.map(|job| {
+        let mut keep = if job.reset_all {
+            BTreeMap::new()
+        } else {
+            drape.as_ref().map(Drape::snapshot).unwrap_or_default()
+        };
+        for piece in &job.reset_pieces {
+            keep.remove(piece);
+        }
+        let pins: Vec<_> = drape
+            .iter()
+            .flat_map(|d| {
+                (0..d.world.particle_count() as u32)
+                    .filter(|&i| d.world.is_pinned(i))
+                    .filter_map(|i| d.locate(i).map(|(pi, v)| (d.pieces[pi].piece, v)))
+            })
+            .filter(|(piece, _)| keep.contains_key(piece))
+            .collect();
+        let mut next = drape::build(&job.pattern, work.settings, job.body, &keep);
+        for (piece, vertex) in pins {
+            if let Some(dp) = next.pieces.iter().find(|p| p.piece == piece) {
+                let patch = next.world.patches()[dp.patch];
+                if vertex < patch.particle_count {
+                    next.world.set_pinned(patch.first_particle + vertex, true);
+                }
+            }
+        }
+        if let Some((_, error)) = next.skipped.first() {
+            message = Some(format!(
+                "{} piece(s) could not be meshed for simulation: {error}",
+                next.skipped.len()
+            ));
+        }
+        let topology = next.export_pieces(&job.pattern);
+        *drape = Some(next);
+        topology
+    });
+
+    let d = drape
+        .as_mut()
+        .expect("first simulation job builds the drape");
+    d.world.settings = work.settings;
+    d.world.set_drag(work.drag);
+    for edit in work.pins {
+        match edit {
+            PinEdit::Toggle(i) => d.world.set_pinned(i, !d.world.is_pinned(i)),
+            PinEdit::Clear => {
+                for i in 0..d.world.particle_count() as u32 {
+                    if d.world.is_pinned(i) {
+                        d.world.set_pinned(i, false);
+                    }
+                }
+            }
+        }
+    }
+    for _ in 0..work.steps {
+        if d.world.step(SIM_STEP as f32).rolled_back {
+            message = Some("Simulation became unstable; the last step was undone".into());
+            break;
+        }
+    }
+
+    Completed {
+        revision: work.revision,
+        topology,
+        frame: DrapeFrame {
+            stats: d.world.last_stats(),
+            time: d.world.time(),
+            seam_links: d.world.seam_link_count(),
+            sewing: d.world.is_sewing(),
+            positions: d.world.positions().to_vec(),
+            pinned: (0..d.world.particle_count() as u32)
+                .filter(|&i| d.world.is_pinned(i))
+                .collect(),
+            meshes: d
+                .pieces
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        d.piece_positions(i).to_vec(),
+                        d.world.patch_normals(p.patch),
+                    )
+                })
+                .collect(),
+        },
+        message,
     }
 }
 
@@ -112,30 +303,48 @@ impl Garment {
 
     /// The pattern changed: rebuild, restarting only the changed pieces.
     pub fn pattern_changed(&mut self, pieces: &BTreeSet<PieceId>) {
-        self.dirty = true;
+        self.invalidate();
         self.reset_pieces.extend(pieces.iter().copied());
+    }
+
+    fn invalidate(&mut self) {
+        self.revision += 1;
+        self.dirty = true;
+        self.grab = None;
+        self.drag = None;
+        self.pins.clear();
     }
 
     /// Throw away the drape and start again from the arrangement.
     pub fn reset(&mut self) {
-        self.dirty = true;
+        self.invalidate();
         self.reset_all = true;
-        self.grab = None;
+        self.reset_pieces.clear();
+        self.accumulated = 0.0;
     }
 
-    /// Push edited settings into the running simulation.
-    pub fn apply_settings(&mut self) {
-        if let Some(d) = &mut self.drape {
-            d.world.settings = self.settings;
-        }
+    pub fn replace_project(&mut self) {
+        self.running = false;
+        self.frame = None;
+        self.frame_revision = None;
+        self.export.clear();
+        self.reset();
     }
 
-    pub fn drape(&self) -> Option<&Drape> {
-        self.drape.as_ref()
+    pub fn drape(&self) -> Option<&DrapeFrame> {
+        self.frame.as_ref()
     }
 
-    /// Rebuild if needed, step if running, and upload meshes. Returns a
-    /// status message when something worth reporting happened.
+    pub fn is_rebuilding(&self) -> bool {
+        self.dirty || (self.in_flight && self.frame_revision != Some(self.revision))
+    }
+
+    pub fn export_pieces(&self) -> Option<&[ExportPiece]> {
+        (self.frame_revision == Some(self.revision) && !self.export.is_empty())
+            .then_some(self.export.as_slice())
+    }
+
+    /// Apply the latest worker result, then submit at most one more batch.
     pub fn update(
         &mut self,
         pattern: &Pattern,
@@ -144,87 +353,96 @@ impl Garment {
         queue: &oxy_render::wgpu::Queue,
     ) -> Option<String> {
         let mut message = None;
-        if self.dirty {
-            message = self.rebuild(pattern, viewport, device);
-        }
-        let Some(d) = &mut self.drape else {
-            return message;
-        };
-        if self.running {
-            let stats = d.world.step(1.0 / 60.0);
-            if stats.rolled_back {
-                message = Some("Simulation became unstable; the last step was undone".into());
+        match self.worker.results.try_recv() {
+            Ok(result) => {
+                self.in_flight = false;
+                if result.revision == self.revision {
+                    message = self.apply_result(result, viewport, device, queue);
+                }
             }
+            Err(mpsc::TryRecvError::Disconnected) if self.in_flight => {
+                self.in_flight = false;
+                self.running = false;
+                message = Some("Simulation worker stopped".into());
+            }
+            Err(_) => {}
         }
-        for (i, handle) in self.handles.iter().enumerate() {
-            let normals = d.world.patch_normals(d.pieces[i].patch);
-            viewport.update_vertices(queue, *handle, d.piece_positions(i), &normals);
-            viewport.set_visible(*handle, self.visible);
+
+        for handle in &self.handles {
+            viewport.set_visible(*handle, self.visible && self.frame.is_some());
+        }
+
+        let now = Instant::now();
+        if self.running && self.was_running {
+            self.accumulated = (self.accumulated + (now - self.last_tick).as_secs_f64())
+                .min(SIM_STEP * MAX_STEPS as f64);
+        } else {
+            self.accumulated = 0.0;
+        }
+        self.last_tick = now;
+        self.was_running = self.running;
+        let steps = (self.accumulated / SIM_STEP) as usize;
+
+        if !self.in_flight && (self.dirty || steps > 0 || !self.pins.is_empty()) {
+            let rebuild = self.dirty.then(|| Rebuild {
+                pattern: pattern.clone(),
+                body: self.body.clone(),
+                reset_all: std::mem::take(&mut self.reset_all),
+                reset_pieces: std::mem::take(&mut self.reset_pieces),
+            });
+            self.dirty = false;
+            self.accumulated -= steps as f64 * SIM_STEP;
+            let work = Work {
+                revision: self.revision,
+                rebuild,
+                settings: self.settings,
+                steps,
+                drag: self.drag,
+                pins: std::mem::take(&mut self.pins),
+            };
+            if self.worker.jobs.send(work).is_ok() {
+                self.in_flight = true;
+            } else {
+                self.running = false;
+                message = Some("Simulation worker stopped".into());
+            }
         }
         message
     }
 
-    fn rebuild(
+    fn apply_result(
         &mut self,
-        pattern: &Pattern,
+        mut result: Completed,
         viewport: &mut Viewport3d,
         device: &oxy_render::wgpu::Device,
+        queue: &oxy_render::wgpu::Queue,
     ) -> Option<String> {
-        let mut keep = if self.reset_all {
-            BTreeMap::new()
-        } else {
-            self.drape.as_ref().map(Drape::snapshot).unwrap_or_default()
-        };
-        for p in &self.reset_pieces {
-            keep.remove(p);
-        }
-        // Pins live in the simulation; keep them for pieces that keep their drape.
-        let pins: Vec<(PieceId, u32)> = self
-            .drape
-            .as_ref()
-            .map(|d| {
-                (0..d.world.particle_count() as u32)
-                    .filter(|&i| d.world.is_pinned(i))
-                    .filter_map(|i| d.locate(i).map(|(pi, v)| (d.pieces[pi].piece, v)))
-                    .filter(|(piece, _)| keep.contains_key(piece))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut d = drape::build(pattern, self.settings, self.body.clone(), &keep);
-        for (piece, v) in pins {
-            if let Some(dp) = d.pieces.iter().find(|p| p.piece == piece) {
-                let first = d.world.patches()[dp.patch].first_particle;
-                d.world.set_pinned(first + v, true);
+        if let Some(topology) = result.topology {
+            for handle in self.handles.drain(..) {
+                viewport.remove_mesh(handle);
             }
+            for piece in &topology {
+                let mesh = TriMesh {
+                    positions: piece.positions.clone(),
+                    normals: piece.normals.clone(),
+                    triangles: piece.triangles.clone(),
+                };
+                let color = theme::render_rgba(piece.color, 1.0);
+                self.handles.push(viewport.add_mesh(device, &mesh, color));
+            }
+            self.export = topology;
         }
-        for h in self.handles.drain(..) {
-            viewport.remove_mesh(h);
+        let meshes = std::mem::take(&mut result.frame.meshes);
+        for ((handle, piece), (positions, normals)) in
+            self.handles.iter().zip(&mut self.export).zip(meshes)
+        {
+            viewport.update_vertices(queue, *handle, &positions, &normals);
+            piece.positions = positions;
+            piece.normals = normals;
         }
-        for (i, dp) in d.pieces.iter().enumerate() {
-            let triangles = d.world.patch_triangles(dp.patch);
-            let positions = d.piece_positions(i).to_vec();
-            let mut mesh = TriMesh {
-                normals: vec![Vec3::Y; positions.len()],
-                positions,
-                triangles,
-            };
-            mesh.recompute_normals();
-            let color = theme::render_rgba(dp.fabric.color, 1.0);
-            self.handles.push(viewport.add_mesh(device, &mesh, color));
-        }
-        let message = (!d.skipped.is_empty()).then(|| {
-            format!(
-                "{} piece(s) could not be meshed for simulation: {}",
-                d.skipped.len(),
-                d.skipped[0].1
-            )
-        });
-        self.drape = Some(d);
-        self.dirty = false;
-        self.reset_all = false;
-        self.reset_pieces.clear();
-        self.grab = None;
-        message
+        self.frame = Some(result.frame);
+        self.frame_revision = Some(result.revision);
+        result.message
     }
 
     /// Pick radius in metres for a cursor at `distance` from the camera.
@@ -235,12 +453,23 @@ impl Garment {
     }
 
     fn pick(&self, camera: &OrbitCamera, rect: egui::Rect, pos: egui::Pos2) -> Option<(u32, f32)> {
-        let d = self.drape.as_ref()?;
+        if self.frame_revision != Some(self.revision) {
+            return None;
+        }
+        let frame = self.frame.as_ref()?;
         let (origin, dir) = view_ray(camera, rect, pos);
         let radius = Self::pick_radius(camera, rect, camera.distance);
-        let i = d.world.pick(origin, dir, radius)?;
-        let depth = (d.world.positions()[i as usize] - origin).dot(dir);
-        Some((i, depth))
+        frame
+            .positions
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &point)| {
+                let offset = point - origin;
+                let depth = offset.dot(dir);
+                (depth > 0.0 && (offset - dir * depth).length() <= radius)
+                    .then_some((i as u32, depth))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Handle a pointer press/drag in the 3D view. Returns `true` if the
@@ -265,15 +494,10 @@ impl Garment {
                     && primary
                 {
                     let (origin, dir) = view_ray(camera, rect, pos);
-                    if let Some(d) = &mut self.drape {
-                        d.world.set_drag(Some((i, origin + dir * depth)));
-                    }
+                    self.drag = Some((i, origin + dir * depth));
                 }
-                if (response.drag_stopped() || !self.running)
-                    && self.grab.take().is_some()
-                    && let Some(d) = &mut self.drape
-                {
-                    d.world.set_drag(None);
+                if (response.drag_stopped() || !self.running) && self.grab.take().is_some() {
+                    self.drag = None;
                 }
                 self.grab.is_some()
             }
@@ -281,10 +505,8 @@ impl Garment {
                 if response.clicked()
                     && let Some(pos) = response.interact_pointer_pos()
                     && let Some((i, _)) = self.pick(camera, rect, pos)
-                    && let Some(d) = &mut self.drape
                 {
-                    let pinned = d.world.is_pinned(i);
-                    d.world.set_pinned(i, !pinned);
+                    self.pins.push(PinEdit::Toggle(i));
                     return true;
                 }
                 false
@@ -293,26 +515,18 @@ impl Garment {
     }
 
     pub fn clear_pins(&mut self) {
-        if let Some(d) = &mut self.drape {
-            for i in 0..d.world.particle_count() as u32 {
-                if d.world.is_pinned(i) {
-                    d.world.set_pinned(i, false);
-                }
-            }
-        }
+        self.pins.push(PinEdit::Clear);
     }
 
     /// Pins and the grabbed particle, drawn over the 3D view.
     pub fn overlay(&self, painter: &egui::Painter, camera: &OrbitCamera, rect: egui::Rect) {
-        let Some(d) = &self.drape else {
+        let Some(frame) = &self.frame else {
             return;
         };
         let vp = camera.view_projection(rect.width() / rect.height().max(1.0));
-        let x = d.world.positions();
-        for i in 0..x.len() as u32 {
-            if d.world.is_pinned(i)
-                && let Some(s) = project(vp, rect, x[i as usize])
-            {
+        let x = &frame.positions;
+        for &i in &frame.pinned {
+            if let Some(s) = project(vp, rect, x[i as usize]) {
                 painter.circle(s, 3.5, theme::ACCENT, egui::Stroke::new(1.0, theme::CANVAS));
             }
         }
@@ -339,6 +553,47 @@ mod tests {
         let vp = cam.view_projection(rect.width() / rect.height());
         let s = project(vp, rect, cam.target).unwrap();
         assert!((s - rect.center()).length() < 0.5);
+    }
+
+    #[test]
+    fn project_switch_invalidates_the_old_worker_frame_and_export() {
+        let shirt = oxy_doc::sample::t_shirt();
+        let tank = oxy_doc::sample::tank_top();
+        let mut garment = Garment::default();
+        let mut drape = None;
+        let rebuild = |doc: &oxy_doc::Document, revision, steps| Work {
+            revision,
+            rebuild: Some(Rebuild {
+                pattern: doc.pattern().clone(),
+                body: None,
+                reset_all: true,
+                reset_pieces: BTreeSet::new(),
+            }),
+            settings: SimSettings::default(),
+            steps,
+            drag: None,
+            pins: Vec::new(),
+        };
+
+        let shirt_frame = simulate(&mut drape, rebuild(&shirt, garment.revision, 1));
+        assert_eq!(shirt_frame.topology.as_ref().unwrap().len(), 4);
+        assert!(shirt_frame.frame.time > 0.0);
+        garment.frame = Some(shirt_frame.frame);
+        garment.frame_revision = Some(shirt_frame.revision);
+        garment.export = shirt_frame.topology.unwrap();
+        garment.running = true;
+        assert!(garment.export_pieces().is_some());
+
+        garment.replace_project();
+        assert!(garment.drape().is_none());
+        assert!(garment.export_pieces().is_none());
+        assert!(!garment.running);
+        assert_ne!(shirt_frame.revision, garment.revision);
+
+        let tank_frame = simulate(&mut drape, rebuild(&tank, garment.revision, 0));
+        assert_eq!(tank_frame.topology.unwrap().len(), 2);
+        assert_eq!(tank_frame.frame.time, 0.0);
+        assert_eq!(tank_frame.frame.pinned_count(), 0);
     }
 
     #[test]

@@ -166,9 +166,17 @@ impl OxyApp {
                 .desired_width(f32::INFINITY)
                 .hint_text("Piece name"),
         );
-        if resp.lost_focus() && *buffer != piece.name && !buffer.trim().is_empty() {
-            let name = buffer.trim().to_owned();
-            self.run(PatternCommand::RenamePiece(id, name));
+        if resp.lost_focus() {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || buffer.trim().is_empty()
+            {
+                buffer.clone_from(&piece.name);
+            } else if *buffer != piece.name {
+                let name = buffer.trim().to_owned();
+                self.run(PatternCommand::RenamePiece(id, name));
+            }
+        } else if !resp.has_focus() {
+            buffer.clone_from(&piece.name);
         }
         theme::caption(
             ui,
@@ -676,24 +684,19 @@ impl OxyApp {
                 self.garment.clear_pins();
             }
         });
-        let mut changed = false;
         egui::Grid::new("sim-props")
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
                 let s = &mut self.garment.settings;
                 ui.label(RichText::new("Substeps").color(TEXT_DIM));
-                changed |= ui.add(egui::Slider::new(&mut s.substeps, 4..=30)).changed();
+                ui.add(egui::Slider::new(&mut s.substeps, 4..=30));
                 ui.end_row();
                 ui.label(RichText::new("Sewing speed").color(TEXT_DIM));
-                changed |= ui
-                    .add(egui::Slider::new(&mut s.sewing_speed, 0.05..=3.0).suffix(" m/s"))
-                    .changed();
+                ui.add(egui::Slider::new(&mut s.sewing_speed, 0.05..=3.0).suffix(" m/s"));
                 ui.end_row();
                 ui.label(RichText::new("Air damping").color(TEXT_DIM));
-                changed |= ui
-                    .add(egui::Slider::new(&mut s.damping, 0.0..=5.0).suffix(" /s"))
-                    .changed();
+                ui.add(egui::Slider::new(&mut s.damping, 0.0..=5.0).suffix(" /s"));
                 ui.end_row();
             });
         ui.horizontal_wrapped(|ui| {
@@ -701,45 +704,39 @@ impl OxyApp {
             let gravity_on = s.gravity.y != 0.0;
             if theme::chip(ui, "Gravity", gravity_on, true).clicked() {
                 s.gravity.y = if gravity_on { 0.0 } else { -9.81 };
-                changed = true;
             }
             if theme::chip(ui, "Floor", s.floor, true).clicked() {
                 s.floor = !s.floor;
-                changed = true;
             }
             if theme::chip(ui, "Self collision", s.self_collision, true)
                 .on_hover_text("Keep cloth from passing through cloth (starts once seams close)")
                 .clicked()
             {
                 s.self_collision = !s.self_collision;
-                changed = true;
             }
             if theme::chip(ui, "Show garment", self.garment.visible, true).clicked() {
                 self.garment.visible = !self.garment.visible;
             }
         });
-        if changed {
-            self.garment.apply_settings();
-        }
         if let Some(d) = self.garment.drape() {
-            let st = d.world.last_stats();
+            let st = d.stats;
             ui.add_space(4.0);
             let line = format!(
                 "{} particles · {} seam links · {} contacts ({} cloth)\nwidest seam gap {} · {:.1} s simulated{}",
-                d.world.particle_count(),
-                d.world.seam_link_count(),
+                d.particle_count(),
+                d.seam_links,
                 st.contacts,
                 st.self_contacts,
                 fmt_mm(f64::from(st.max_seam_gap)),
-                d.world.time(),
-                if d.world.pinned_count() > 0 {
-                    format!(" · {} pinned", d.world.pinned_count())
+                d.time,
+                if d.pinned_count() > 0 {
+                    format!(" · {} pinned", d.pinned_count())
                 } else {
                     String::new()
                 }
             );
             theme::caption(ui, line);
-            if d.world.is_sewing() {
+            if d.sewing {
                 ui.label(RichText::new("Sewing…").size(11.5).color(ACCENT));
             }
         }

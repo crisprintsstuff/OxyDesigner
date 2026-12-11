@@ -6,7 +6,7 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
 
 ## Current status
 
-*Last updated: 2026-12-01 (glTF export).*
+*Last updated: 2026-12-10 (background drape and project switching).*
 
 - **Phase 0:** done except docking, preferences and the `tracy` feature.
 - **Phase 1:** model, commands, project I/O, drafting tools, snapping and
@@ -20,10 +20,10 @@ milestone with exit criteria you can demo. The detailed task breakdown lives in
   files, state remapping.
 - **Phase 3 (started):** the app sews (2D sew tool, including N:M seams),
   arranges (around the body or a tilted limb), simulates and lets you grab
-  and pin cloth; fabrics can be assigned. The starter T-shirt (sleeves set
-  into armholes) drapes on the placeholder. Missing: the sim
-  thread, 3D sewing, free (N:M) sewing tool, anchors on the avatar, bundled
-  project avatars.
+  and pin cloth; fabrics can be assigned. Drape rebuilds and fixed-timestep
+  simulation run on a background worker. The starter T-shirt (sleeves set
+  into armholes) drapes on the placeholder. Missing: 3D sewing, free (N:M)
+  sewing tool, anchors on the avatar, and bundled project avatars.
 - The editor shares the Oxy family design language with OxyCharacter
   (ADR-0007).
 - **Phase 4 (started):** the draped garment exports as glTF (`.glb`,

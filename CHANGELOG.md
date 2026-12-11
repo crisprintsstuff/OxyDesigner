@@ -53,3 +53,14 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 - The placeholder figure stands in an A-pose with touching parts.
 - `tools/release/package.sh` uses installed `linuxdeploy`/`appimagetool`
   (or `LINUXDEPLOY`/`APPIMAGETOOL`) when present and downloads them otherwise.
+
+### Fixed
+- Rebuild the 3D garment on project switches and prevent export of a previous
+  project's drape.
+- Run cloth simulation and drape rebuilds on a background worker with a fixed
+  timestep independent of viewport redraws.
+- Keep undo, redo, and canvas shortcuts separate from text edits. Cancel a
+  piece rename with Escape and display platform-specific menu shortcuts.
+- Keep the current project name beside the workspace tabs and give icon
+  buttons accessible names and visible focus. Keep both views visible in
+  narrow windows.

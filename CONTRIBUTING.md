@@ -18,11 +18,14 @@ agents also follow [AGENTS.md](AGENTS.md).
 ## Development workflow
 
 ```bash
-cargo xtask ci          # fmt + clippy + test + deny (same as CI)
+cargo xtask ci          # formatting, Clippy, workspace tests, rustdoc
 cargo test -p oxy-sim   # test one crate
-cargo xtask scenes      # run headless regression scenes
-cargo run -p oxy-app --release --features tracy   # profile
+cargo test -p oxy-doc --release --lib drapes      # starter garment regression scenes
+cargo run -p oxy-cli --release -- drape --sample=t-shirt   # solver metrics
 ```
+
+Hosted CI also runs dependency auditing with cargo-deny and validates an
+exported garment with the Khronos glTF validator.
 
 - Branch from `main`; keep PRs focused (< ~600 lines of diff where possible).
 - All CI checks must pass; at least one maintainer review is required.
@@ -37,7 +40,9 @@ cargo run -p oxy-app --release --features tracy   # profile
 - Keep docs current in the same PR: [CHANGELOG.md](CHANGELOG.md)
   (*Unreleased*), [docs/ROADMAP.md](docs/ROADMAP.md) status, the
   IMPLEMENTATION_PLAN checkboxes, and the README for user-visible behaviour.
-- Look at a screenshot for UI changes (`--screenshot`, see AGENTS.md).
+- For UI changes, run the [desktop smoke test](docs/TESTING_AND_VALIDATION.md#desktop-smoke-test)
+  for the affected flows. Include screenshots for layout changes and say
+  which platforms and input devices you exercised.
 
 ## Code style
 
@@ -85,9 +90,9 @@ use it to test packaging changes.
    in [docs/release-notes/README.md](docs/release-notes/README.md)). The
    workflow uses it as the release body.
 4. Update [docs/ROADMAP.md](docs/ROADMAP.md) ("Last updated" and status).
-5. Merge to `main`, after a green manual run of the release workflow on the
+5. The maintainer merges to `main` after a green manual run of the release workflow on the
    release branch.
-6. Tag the merge commit and push **only** the tag:
+6. The maintainer tags the merge commit and pushes **only** the tag:
 
    ```sh
    git tag -a vX.Y.Z -m "OxyDesigner vX.Y.Z"

@@ -16,9 +16,18 @@ use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3
 
 use crate::canvas_tools::{ToolKind, ToolState, View};
 use crate::garment::{Garment, Tool3d};
-use crate::project_ui::{PendingAction, ProjectUi};
+use crate::project_ui::{NEW, OPEN, PendingAction, ProjectUi, SAVE, SAVE_AS};
 use crate::theme::{self, ACCENT, BAR, TEXT, TEXT_DIM, TOOL_BAR};
 use crate::view_pane::ViewPane;
+
+const UNDO: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
+const REDO: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+    egui::Key::Z,
+);
+const REDO_ALTERNATE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Y);
 
 /// Display colour of imported or placeholder avatars (a warm grey).
 const AVATAR_COLOR: [f32; 4] = [0.62, 0.60, 0.58, 1.0];
@@ -173,10 +182,7 @@ impl OxyApp {
             .and_then(oxy_doc::sample::by_name)
             .filter(|_| !self.doc.history().can_undo())
         {
-            self.doc = doc;
-            self.canvas_dirty = true;
-            self.frame_canvas_pending = true;
-            self.garment.reset();
+            self.replace_document(doc);
         }
         if let Some(w) = script.workspace {
             self.set_workspace(w);
@@ -214,13 +220,18 @@ impl OxyApp {
     /// Take the scripted screenshot after the requested number of frames,
     /// save it, then quit.
     fn scripted_screenshot(&mut self, ctx: &egui::Context) {
-        let Some(path) = self.script.screenshot.clone() else {
-            return;
-        };
-        self.frames += 1;
-        if self.frames != self.script.frames.max(1) {
+        if self.script.screenshot.is_none() {
             return;
         }
+        self.frames += 1;
+        if self.frames < self.script.frames.max(1) || self.garment.drape().is_none() {
+            return;
+        }
+        let path = self
+            .script
+            .screenshot
+            .take()
+            .expect("screenshot was requested");
         let ctx2 = ctx.clone();
         ctx.request_screenshot(move |image| {
             match save_png(&path, &image) {
@@ -277,12 +288,11 @@ impl OxyApp {
         }
     }
 
-    /// Save the current drape as OBJ + MTL (File menu).
+    /// Export the current drape as glTF or OBJ + MTL (File menu).
     fn export_garment(&mut self) {
-        let Some(drape) = self.garment.drape() else {
+        let Some(pieces) = self.garment.export_pieces() else {
             return;
         };
-        let pieces = drape.export_pieces(self.doc.pattern());
         let stem = self.doc.title();
         let picked = rfd::FileDialog::new()
             .set_title("Export garment")
@@ -296,7 +306,7 @@ impl OxyApp {
         if path.extension().is_none() {
             path.set_extension("glb");
         }
-        self.status = match oxy_io::export_garment(&path, &pieces) {
+        self.status = match oxy_io::export_garment(&path, pieces) {
             Ok(()) => format!("Exported {} pieces to {}", pieces.len(), path.display()),
             Err(e) => format!("Export failed: {e}"),
         };
@@ -337,9 +347,6 @@ impl OxyApp {
                     }
                     ui.separator();
                     egui::MenuBar::new().ui(ui, |ui| self.menus(ui, rs));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(self.doc.title()).size(12.0).color(TEXT_DIM));
-                    });
                 });
                 theme::hairline(ui);
             });
@@ -352,6 +359,15 @@ impl OxyApp {
             .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
+                    let title = self.doc.title();
+                    let reserved = theme::WORKSPACE_TAB_WIDTH * Workspace::ALL.len() as f32 + 156.0;
+                    let title_width = (ui.available_width() - reserved).clamp(44.0, 180.0);
+                    ui.add_sized(
+                        [title_width, 30.0],
+                        egui::Label::new(RichText::new(&title).size(12.0).color(TEXT)).truncate(),
+                    )
+                    .on_hover_text(title);
+                    ui.separator();
                     for w in Workspace::ALL {
                         if theme::workspace_tab(ui, w.label(), w.icon(), self.workspace == w)
                             .clicked()
@@ -544,28 +560,33 @@ impl OxyApp {
     fn menus(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
         ui.menu_button("File", |ui| {
             if ui
-                .add(egui::Button::new("New project").shortcut_text("Ctrl+N"))
+                .add(egui::Button::new("New project").shortcut_text(ui.ctx().format_shortcut(&NEW)))
                 .clicked()
             {
                 ui.close();
                 self.request(PendingAction::New);
             }
             if ui
-                .add(egui::Button::new("Open project…").shortcut_text("Ctrl+O"))
+                .add(
+                    egui::Button::new("Open project…")
+                        .shortcut_text(ui.ctx().format_shortcut(&OPEN)),
+                )
                 .clicked()
             {
                 ui.close();
                 self.request(PendingAction::Open(None));
             }
             if ui
-                .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
+                .add(egui::Button::new("Save").shortcut_text(ui.ctx().format_shortcut(&SAVE)))
                 .clicked()
             {
                 ui.close();
                 self.save();
             }
             if ui
-                .add(egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"))
+                .add(
+                    egui::Button::new("Save as…").shortcut_text(ui.ctx().format_shortcut(&SAVE_AS)),
+                )
                 .clicked()
             {
                 ui.close();
@@ -578,7 +599,7 @@ impl OxyApp {
             }
             if ui
                 .add_enabled(
-                    self.garment.drape().is_some(),
+                    self.garment.export_pieces().is_some(),
                     egui::Button::new("Export garment…"),
                 )
                 .on_hover_text("Save the draped garment as glTF (.glb) or OBJ + MTL (metres, Y up)")
@@ -607,7 +628,8 @@ impl OxyApp {
             if ui
                 .add_enabled(
                     undo.is_some(),
-                    egui::Button::new(undo.unwrap_or("Undo".into())).shortcut_text("Ctrl+Z"),
+                    egui::Button::new(undo.unwrap_or("Undo".into()))
+                        .shortcut_text(ui.ctx().format_shortcut(&UNDO)),
                 )
                 .clicked()
             {
@@ -618,7 +640,8 @@ impl OxyApp {
             if ui
                 .add_enabled(
                     redo.is_some(),
-                    egui::Button::new(redo.unwrap_or("Redo".into())).shortcut_text("Ctrl+Shift+Z"),
+                    egui::Button::new(redo.unwrap_or("Redo".into()))
+                        .shortcut_text(ui.ctx().format_shortcut(&REDO)),
                 )
                 .clicked()
             {
@@ -739,7 +762,7 @@ impl OxyApp {
                         self.doc.selection.len()
                     );
                     if let Some(d) = self.garment.drape() {
-                        stats += &format!(" · cloth {} particles", d.world.particle_count());
+                        stats += &format!(" · cloth {} particles", d.particle_count());
                     }
                     if let Some(m) = &self.model {
                         stats += &format!(
@@ -773,11 +796,15 @@ impl OxyApp {
                     .on_hover_text(&self.status);
                     let running = self.garment.running;
                     theme::status_dot(ui, running);
-                    let sewing = self.garment.drape().is_some_and(|d| d.world.is_sewing());
-                    let state = match (running, sewing) {
-                        (true, true) => "Sewing",
-                        (true, false) => "Simulating",
-                        (false, _) => "Paused",
+                    let sewing = self.garment.drape().is_some_and(|d| d.sewing);
+                    let state = if self.garment.is_rebuilding() {
+                        "Preparing drape"
+                    } else {
+                        match (running, sewing) {
+                            (true, true) => "Sewing",
+                            (true, false) => "Simulating",
+                            (false, _) => "Paused",
+                        }
                     };
                     ui.label(RichText::new(state).size(11.0).color(if running {
                         TEXT
@@ -821,7 +848,9 @@ impl OxyApp {
             if scroll != 0.0 {
                 self.camera3d.zoom((-scroll * 0.002).exp());
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none()) {
+            if !ui.ctx().text_edit_focused()
+                && ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none())
+            {
                 self.camera3d.frame(self.gpu.viewport.bounds());
             }
         }
@@ -891,14 +920,18 @@ impl OxyApp {
                     view_size,
                 );
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none()) {
+            if !ui.ctx().text_edit_focused()
+                && ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none())
+            {
                 self.frame_canvas();
             }
             let backspace_deletes = self.tools.kind == ToolKind::Select;
-            if ui.input(|i| {
-                i.key_pressed(egui::Key::Delete)
-                    || (backspace_deletes && i.key_pressed(egui::Key::Backspace))
-            }) {
+            if !ui.ctx().text_edit_focused()
+                && ui.input(|i| {
+                    i.key_pressed(egui::Key::Delete)
+                        || (backspace_deletes && i.key_pressed(egui::Key::Backspace))
+                })
+            {
                 self.delete_selected();
             }
         }
@@ -1069,6 +1102,11 @@ impl OxyApp {
                     .num_columns(2)
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
+                        let history = format!(
+                            "{} / {}",
+                            ctx.format_shortcut(&UNDO),
+                            ctx.format_shortcut(&REDO),
+                        );
                         for (k, v) in [
                             ("Space", "Simulate / pause"),
                             (
@@ -1078,7 +1116,7 @@ impl OxyApp {
                             ("F", "Frame the view under the cursor"),
                             ("Esc", "Cancel the current tool step"),
                             ("Del", "Delete selected pieces"),
-                            ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
+                            (history.as_str(), "Undo / redo"),
                             ("3D left-drag", "Orbit, or grab cloth while simulating"),
                             ("3D right/middle-drag", "Pan"),
                             ("2D right/middle-drag", "Pan"),
@@ -1115,14 +1153,13 @@ impl eframe::App for OxyApp {
         }
         self.project_ui(&ui.ctx().clone());
 
-        let typing = ui.ctx().egui_wants_keyboard_input();
+        let text_focused = ui.ctx().text_edit_focused();
+        let keyboard_focused = ui.ctx().egui_wants_keyboard_input();
         let (undo, redo, space) = ui.input_mut(|i| {
-            let redo = i.consume_key(
-                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-                egui::Key::Z,
-            ) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y);
-            let undo = i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z);
-            let space = !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+            let redo =
+                !text_focused && (i.consume_shortcut(&REDO) || i.consume_shortcut(&REDO_ALTERNATE));
+            let undo = !text_focused && i.consume_shortcut(&UNDO);
+            let space = !keyboard_focused && i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
             (undo, redo, space)
         });
         if undo {
@@ -1141,10 +1178,12 @@ impl eframe::App for OxyApp {
         self.status_bar(ui);
         self.rail(ui);
         self.inspector(ui);
+        let view_width = ui.available_width();
+        let min_view_width = (view_width * 0.35).min(220.0);
         egui::Panel::right("canvas2d")
             .resizable(true)
-            .default_size(ui.available_width() * 0.48)
-            .size_range(200.0..=f32::INFINITY)
+            .default_size(view_width * 0.48)
+            .size_range(min_view_width..=(view_width - min_view_width))
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE

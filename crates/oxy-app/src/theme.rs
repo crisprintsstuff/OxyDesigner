@@ -570,7 +570,31 @@ pub fn icon_button_sized(
     } else {
         TEXT
     };
+    if resp.has_focus() || selected {
+        let stroke = Stroke::new(1.0, if resp.has_focus() { TEXT } else { ACCENT });
+        ui.painter().rect_stroke(
+            if resp.has_focus() {
+                rect
+            } else {
+                rect.shrink(2.0)
+            },
+            RADIUS_SM,
+            stroke,
+            StrokeKind::Inside,
+        );
+        if selected {
+            ui.painter().hline(
+                (rect.left() + 6.0)..=(rect.right() - 6.0),
+                rect.bottom() - 3.0,
+                Stroke::new(1.0, color),
+            );
+        }
+    }
     paint_icon(ui.painter(), rect.shrink(size * 0.22), icon, color);
+    let tip = tip.into();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, tip.text())
+    });
     resp.on_hover_text(tip)
 }
 

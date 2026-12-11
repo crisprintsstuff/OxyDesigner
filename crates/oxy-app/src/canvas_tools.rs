@@ -342,7 +342,7 @@ impl OxyApp {
     /// Handle canvas input for the active tool.
     pub fn canvas_input(&mut self, ui: &egui::Ui, response: &egui::Response, view: &View) {
         // Tool hotkeys and Escape (only while the canvas is hovered).
-        if response.hovered() {
+        if response.hovered() && !ui.ctx().text_edit_focused() {
             let pressed: Vec<ToolKind> = ToolKind::ALL
                 .into_iter()
                 .filter(|t| ui.input(|i| i.key_pressed(t.key()) && i.modifiers.is_none()))

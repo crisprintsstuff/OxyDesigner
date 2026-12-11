@@ -5,8 +5,8 @@
 **Implemented (ADR-0007):** the Oxy family shell shared with OxyCharacter.
 
 ```
-┌─ brand · File Edit View Simulation Help ─────────────────────── title ┐
-├─ [Pattern] [Sewing] [Fabric] [Simulate] ─────────── ← → ⟲ ▶ ──────────┤
+┌─ brand · File Edit View Simulation Help ──────────────────────────────┐
+├─ project · [Pattern] [Sewing] [Fabric] [Simulate] ──────── ← → ⟲ ▶ ──┤
 ├─ tool options: active tool, snapping, hints (per workspace) ──────────┤
 │rail│        3D viewport         │     2D pattern canvas   │ Browser   │
 │ 2D │ (avatar, garment, pins)    │ (pieces, seams, marks)  │ card      │
@@ -20,7 +20,9 @@
 Tokens (colours, radii, type) and widget painters live in
 `crates/oxy-app/src/theme.rs` and match OxyCharacter's. Icons are original
 geometry drawn in code. The views keep OxyCharacter's viewport colour and
-edge vignette.
+edge vignette. The project name stays beside the workspace tabs, with its
+full text available on hover. The split limits the 2D canvas width at narrow
+window sizes so it leaves room for the 3D view.
 
 The original plan below (docked panels with `egui_dock`, a library panel and
 a timeline) remains the direction for later phases. The layout is our own
