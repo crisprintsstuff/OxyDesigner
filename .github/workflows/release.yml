@@ -1,216 +1,51 @@
-# Build packages for a published GitHub Release or a manual rehearsal.
-
-# macOS Developer ID signing and notarization run only when the Apple secrets
-# below are set; otherwise the app is ad-hoc signed and notarization is skipped.
-#
-# Adapted from OxyCharacter's release workflow (ADR-0008). OxyDesigner has no
-# data bundle, so there is no bundle job.
-
 name: Release
-
 on:
-  release:
-    types: [published]
   workflow_dispatch:
-
-# Manual rehearsals can replace one another. Published release runs finish.
-concurrency:
-  group: release-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
-
 permissions:
-  contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  contents: write
+  actions: read
+concurrency:
+  group: release-Release-refs/tags/v0.0.1
+  cancel-in-progress: false
 jobs:
-  package:
-    name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Pinned, not ubuntu-latest: the binary needs the runner's glibc or
-          # newer. verify.sh fails if it needs more than 2.39 (Ubuntu 24.04).
-          - os: ubuntu-24.04
-            platform: linux
-            target: x86_64-unknown-linux-gnu
-            extra_target: ""
-            cache_key: linux-x64-ubuntu2404
-          - os: windows-latest
-            platform: windows
-            target: x86_64-pc-windows-msvc
-            extra_target: ""
-            cache_key: windows-x64
-          # Apple Silicon runner; the Intel slice is cross-compiled and lipo'd
-          # into one universal binary.
-          - os: macos-15
-            platform: macos
-            target: aarch64-apple-darwin
-            extra_target: x86_64-apple-darwin
-            cache_key: macos-universal
-    env:
-      CARGO_TERM_COLOR: always
-      # Matches LSMinimumSystemVersion in tools/release/Info.plist. Only
-      # Apple targets read it.
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Linux libraries
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon0 libxkbcommon-x11-0 libx11-6 libx11-xcb1 \
-            libxcursor1 libxrandr2 libxi6 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
-            libvulkan1 mesa-vulkan-drivers xvfb patchelf file
-
-      - uses: actions/setup-python@v5
-        if: matrix.platform == 'windows'
-        with:
-          python-version: "3.13"
-
-      - name: Inno Setup
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-
-      - name: Toolchain
-        run: |
-          set -euo pipefail
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add "${{ matrix.target }}"
-          if [ -n "${{ matrix.extra_target }}" ]; then
-            rustup target add "${{ matrix.extra_target }}"
-          fi
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: ${{ matrix.cache_key }}
-          cache-on-failure: "true"
-
-      - name: Build the release binary
-        run: |
-          set -euo pipefail
-          cargo build --locked --release --target "${{ matrix.target }}" -p oxy-app
-          mkdir -p dist/bin
-          if [ -n "${{ matrix.extra_target }}" ]; then
-            cargo build --locked --release --target "${{ matrix.extra_target }}" -p oxy-app
-            lipo -create \
-              "target/${{ matrix.target }}/release/oxydesigner" \
-              "target/${{ matrix.extra_target }}/release/oxydesigner" \
-              -output dist/bin/oxydesigner
-            echo "oxydesigner: $(lipo -info dist/bin/oxydesigner)"
-          else
-            suffix=""
-            if [ "${{ matrix.platform }}" = "windows" ]; then
-              suffix=".exe"
-            fi
-            cp "target/${{ matrix.target }}/release/oxydesigner${suffix}" dist/bin/
-          fi
-
-      - name: Version string
-        id: version
-        run: |
-          set -euo pipefail
-          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          if [[ "${GITHUB_EVENT_NAME}" == release ]]; then
-            VERSION="${GITHUB_REF_NAME}"
-            # The tag must name the version the binaries report.
-            if [[ "$VERSION" != "v${CARGO_VERSION}" ]]; then
-              echo "tag ${VERSION} does not match the workspace version ${CARGO_VERSION}"
-              exit 1
-            fi
-            test -f "docs/release-notes/${VERSION}.md"
-          else
-            VERSION="v${CARGO_VERSION}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Packaging ${VERSION}"
-
-      - name: Package
-        env:
-          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_NOTARIZE_APPLE_ID: ${{ secrets.APPLE_NOTARIZE_APPLE_ID }}
-          APPLE_NOTARIZE_PASSWORD: ${{ secrets.APPLE_NOTARIZE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          chmod +x tools/release/*.sh
-          tools/release/package.sh \
-            "${{ matrix.platform }}" \
-            "${{ steps.version.outputs.version }}" \
-            dist/bin \
-            dist
-
-      - name: Check the packages
-        run: tools/release/verify.sh "${{ matrix.platform }}" dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: oxydesigner-${{ matrix.platform }}
-          if-no-files-found: error
-          path: dist/OxyDesigner-*
-
-      - name: Upload Linux smoke screenshot
-        if: matrix.platform == 'linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-smoke-screenshot
-          path: /tmp/oxy-release-smoke.png
-          if-no-files-found: error
-
-  checksums:
-    name: Checksums
-    needs: package
+  recover:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v0.0.1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v0.0.1
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify rehearsal provenance
+        run: |
+          set -euo pipefail
+          rehearsal=$(gh api "repos/$GH_REPO/actions/runs/48683417035")
+          jq -e '.conclusion == "success" and .event == "workflow_dispatch" and .head_sha == "2b838d7672dd6c5b3861a5661ed9686a5076b2f4"' <<< "$rehearsal"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse '2b838d7672dd6c5b3861a5661ed9686a5076b2f4^{tree}')"
+          gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' | grep -qx false
       - uses: actions/download-artifact@v4
         with:
           pattern: oxydesigner-*
           merge-multiple: true
-          path: dist
-      - name: SHA-256
+          path: pkgs
+          run-id: 48683417035
+          github-token: ${{ github.token }}
+      - name: Verify the five rehearsed packages
         run: |
           set -euo pipefail
-          # Artifact downloads may keep a directory prefix. Flatten first.
-          mkdir -p pkgs
-          find dist -type f -name 'OxyDesigner-*' -exec cp {} pkgs/ \;
           cd pkgs
-          ls -lh
-          test -f "$(echo OxyDesigner-*-linux-x86_64.tar.gz)"
-          test -f "$(echo OxyDesigner-*-linux-x86_64.AppImage)"
-          test -f "$(echo OxyDesigner-*-windows-x86_64.zip)"
-          test -f "$(echo OxyDesigner-*-windows-x86_64-setup.exe)"
-          test -f "$(echo OxyDesigner-*-macos-universal.dmg)"
-          sha256sum OxyDesigner-* | tee SHA256SUMS.txt
-          {
-            echo "### Release artifacts"
-            echo
-            echo '```'
-            cat SHA256SUMS.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: oxydesigner-checksums
-          path: pkgs/SHA256SUMS.txt
-          if-no-files-found: error
+          test "$(wc -l < SHA256SUMS.txt)" -eq 5
+          test -f OxyDesigner-v0.0.1-linux-x86_64.tar.gz
+          test -f OxyDesigner-v0.0.1-linux-x86_64.AppImage
+          test -f OxyDesigner-v0.0.1-windows-x86_64.zip
+          test -f OxyDesigner-v0.0.1-windows-x86_64-setup.exe
+          test -f OxyDesigner-v0.0.1-macos-universal.dmg
+          sha256sum --strict -c SHA256SUMS.txt
       - name: Attach verified packages to the published release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           cd pkgs
@@ -233,11 +68,6 @@ jobs:
             gh release upload -- "$RELEASE_TAG" "${missing[@]}"
           fi
       - name: Use the tagged release notes when the description is empty
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           body=$(gh release view --json body --jq .body -- "$RELEASE_TAG")
