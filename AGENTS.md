@@ -143,13 +143,11 @@ you need there as an issue.
   feature branch, open a pull request (template:
   `.github/pull_request_template.md`), and let a maintainer merge it. Don't
   merge or approve your own PRs unless the maintainer explicitly asks.
-- **Releases.** A tag matching `v*` publishes a GitHub Release
-  (`.github/workflows/release.yml`, ADR-0008). Cutting one means bumping the
-  workspace version, moving CHANGELOG *Unreleased* to that version and writing
-  `docs/release-notes/<tag>.md` (see CONTRIBUTING.md). **Do not create or push
-  a tag, and do not publish a release, unless the maintainer explicitly
-  asks.** A manual run of the workflow (`workflow_dispatch`) builds and checks
-  the packages without publishing and is the way to test packaging changes.
+- **Releases.** Prepare and rehearse the release on a branch, then give the
+  maintainer the PR, package results, and intended tag. The maintainer merges
+  the PR and publishes the GitHub Release with the matching tag on the merged
+  commit on `main`. Ask for explicit authorization before merging, tagging,
+  or publishing on the maintainer's behalf. Follow [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 - **Commits** are titled `<crate>: <imperative summary>` (or `docs:`,
   `ci:`, `release:`), explain *why* in the body, and are signed off
   (`git commit -s`, DCO).

@@ -73,34 +73,22 @@ New assets (avatars, textures, icons, presets) require an entry in
 
 ## Cutting a release
 
-Releases are git tags. [`.github/workflows/release.yml`](.github/workflows/release.yml)
-runs when a tag matching `v*` is pushed: it builds the packages on Linux,
-Windows and macOS, checks them, and publishes a GitHub Release
-([ADR-0008](docs/adr/0008-release-packages.md)). It does not run on an
-ordinary push. A manual run (`workflow_dispatch`, from the Actions tab) builds
-and checks the same packages, uploads them to that run, and does not publish;
-use it to test packaging changes.
+Publishing a GitHub Release starts the [Release workflow](.github/workflows/release.yml).
+It verifies the tag and notes, builds and checks the packages, and attaches
+them with `SHA256SUMS.txt`. A manual run from Actions uploads the same packages
+and checksums to the workflow run.
 
-1. Bump `version` in the workspace [`Cargo.toml`](Cargo.toml) (`0.1.0-alpha`
-   is a valid Cargo version) and update `Cargo.lock` by building. The
-   workflow refuses a tag that does not match this version.
-2. Move the *Unreleased* section of [CHANGELOG.md](CHANGELOG.md) to
-   `## [x.y.z] — YYYY-MM-DD` and leave a new empty *Unreleased* section.
-3. Write `docs/release-notes/vX.Y.Z.md`, named exactly like the tag (outline
-   in [docs/release-notes/README.md](docs/release-notes/README.md)). The
-   workflow uses it as the release body.
-4. Update [docs/ROADMAP.md](docs/ROADMAP.md) ("Last updated" and status).
-5. The maintainer merges to `main` after a green manual run of the release workflow on the
-   release branch.
-6. The maintainer tags the merge commit and pushes **only** the tag:
-
-   ```sh
-   git tag -a vX.Y.Z -m "OxyDesigner vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
-
-   Do not force-push a tag. Tags whose names contain `-alpha`, `-beta` or
-   `-rc` are published as pre-releases.
+1. Prepare a release PR with the workspace version in `Cargo.toml` and
+   `Cargo.lock`, a dated changelog entry, `docs/release-notes/vX.Y.Z.md`,
+   and the updated README and roadmap.
+2. Rehearse the packages with a manual **Release** workflow run on the release
+   branch. Verify the checks and smoke-test installation or launch.
+3. The maintainer merges the PR, then selects or creates the matching
+   `vX.Y.Z` tag on the merged commit on `main` in GitHub Releases and
+   publishes the release. Mark versions with a prerelease suffix accordingly.
+4. Check that the published release has its notes, all five packages, and
+   `SHA256SUMS.txt`. The workflow fills an empty description from the tagged
+   notes and checks existing package digests before uploading missing files.
 
 macOS Developer ID signing and notarization are optional. Set these
 repository secrets to enable them; leave them unset and the workflow ad-hoc

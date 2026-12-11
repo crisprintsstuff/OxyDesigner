@@ -1,9 +1,5 @@
-# Build release packages and, on a v* tag, publish a GitHub Release.
-#
-# workflow_dispatch builds the same artifacts and uploads them to the Actions
-# run. It does not publish a release. Pushing a tag v* does.
-#
-# Tags whose names contain -alpha, -beta or -rc are marked pre-releases.
+# Build packages for a published GitHub Release or a manual rehearsal.
+
 # macOS Developer ID signing and notarization run only when the Apple secrets
 # below are set; otherwise the app is ad-hoc signed and notarization is skipped.
 #
@@ -13,16 +9,14 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
 
-# A second push to this branch replaces an in-progress dry-run. A tag push
-# is left running so a release is not cancelled underneath itself.
+# Manual rehearsals can replace one another. Published release runs finish.
 concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -124,13 +118,14 @@ jobs:
         run: |
           set -euo pipefail
           CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == release ]]; then
             VERSION="${GITHUB_REF_NAME}"
             # The tag must name the version the binaries report.
-            if [[ "${VERSION#v}" != "${CARGO_VERSION}" ]]; then
+            if [[ "$VERSION" != "v${CARGO_VERSION}" ]]; then
               echo "tag ${VERSION} does not match the workspace version ${CARGO_VERSION}"
               exit 1
             fi
+            test -f "docs/release-notes/${VERSION}.md"
           else
             VERSION="v${CARGO_VERSION}"
           fi
@@ -210,27 +205,42 @@ jobs:
           name: oxydesigner-checksums
           path: pkgs/SHA256SUMS.txt
           if-no-files-found: error
-      - name: Publish GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Attach verified packages to the published release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          NOTES="docs/release-notes/${TAG}.md"
-          if [[ ! -f "$NOTES" ]]; then
-            echo "missing release notes ${NOTES}"
-            exit 1
+          cd pkgs
+          sha256sum -c SHA256SUMS.txt
+          existing="$RUNNER_TEMP/oxydesigner-release-assets.tsv"
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" \
+            --jq '.assets[] | [.name, .digest] | @tsv' > "$existing"
+          missing=()
+          for asset in OxyDesigner-* SHA256SUMS.txt; do
+            digest=$(sha256sum "$asset")
+            uploaded=$(awk -F '\t' -v file="$asset" '$1 == file {print $2}' "$existing")
+            if [[ -z "$uploaded" ]]; then
+              missing+=("$asset")
+            elif [[ "$uploaded" != "sha256:${digest%% *}" ]]; then
+              echo "::error::The release already contains a different $asset"
+              exit 1
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            gh release upload -- "$RELEASE_TAG" "${missing[@]}"
           fi
-          args=(release create "$TAG" --title "OxyDesigner ${TAG}" --notes-file "$NOTES")
-          case "$TAG" in
-            *-alpha*|*-beta*|*-rc*) args+=(--prerelease) ;;
-          esac
-          shopt -s nullglob
-          files=(pkgs/OxyDesigner-* pkgs/SHA256SUMS.txt)
-          if [[ "${#files[@]}" -lt 6 ]]; then
-            echo "expected the five packages and SHA256SUMS.txt, found ${#files[@]}"
-            printf ' %q\n' "${files[@]}"
-            exit 1
+      - name: Use the tagged release notes when the description is empty
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          body=$(gh release view --json body --jq .body -- "$RELEASE_TAG")
+          if [[ -z "${body//[[:space:]]/}" ]]; then
+            gh release edit --notes-file "docs/release-notes/$RELEASE_TAG.md" -- "$RELEASE_TAG"
           fi
-          gh "${args[@]}" "${files[@]}"
