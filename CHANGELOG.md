@@ -7,6 +7,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 
 ## [Unreleased]
 
+## [0.0.1] — 2026-12-10
+
 ### Added
 - Cloth simulation: XPBD solver with weft/warp stretch and shear in the
   grain frame, dihedral bending, progressive sewing, pins, grab-dragging,

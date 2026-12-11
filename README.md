@@ -13,11 +13,18 @@ glTF or OBJ.
 
 ## Download
 
-OxyDesigner is in pre-alpha. Build from source using the quick start below.
-The [GitHub Releases page](https://github.com/crisprintsstuff/OxyDesigner/releases)
-will host published builds. The release workflow prepares a Windows x86-64
-installer and portable ZIP, a universal macOS DMG, and a Linux x86-64 AppImage
-and tar.gz. See the [packaging notes](docs/adr/0008-release-packages.md).
+OxyDesigner is in pre-alpha. Get packages from
+[GitHub Releases](https://github.com/crisprintsstuff/OxyDesigner/releases) or
+build from source using the quick start below. The
+[v0.0.1 release notes](docs/release-notes/v0.0.1.md) cover the first release.
+
+| Platform | Package |
+| --- | --- |
+| Windows x86-64 | Installer or portable ZIP |
+| macOS, Apple Silicon and Intel | Universal DMG |
+| Linux x86-64 | AppImage or portable tar.gz |
+
+Check downloads against `SHA256SUMS.txt` on the release.
 
 ## Quick start
 
