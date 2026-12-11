@@ -1,8 +1,8 @@
 # Release notes
 
 One file per release, named exactly like its tag: `vX.Y.Z.md` (for example
-`v0.1.0-alpha.md`). The release workflow uses that file as the body of the
-GitHub Release and fails if it is missing. Write it in the same change that
+`v0.1.0-alpha.md`). The release workflow requires the file and uses it when the published
+release description is empty. Write it in the same change that
 bumps the version (see [CONTRIBUTING.md](../../CONTRIBUTING.md#cutting-a-release)).
 
 Suggested outline:

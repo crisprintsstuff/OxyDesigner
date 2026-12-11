@@ -11,9 +11,10 @@ reuses its fixes (AppImage `AppRun` symlinks, `dlopen`'d X11/Vulkan
 libraries, glibc limits, Windows zip quirks, flaky `hdiutil`).
 
 ## Decision
-- `.github/workflows/release.yml` runs on a pushed `v*` tag and on
-  `workflow_dispatch`. Only a tag publishes a GitHub Release; a manual run
-  builds and checks the same packages and uploads them to the run.
+- The maintainer publishes a GitHub Release on the matching tag after merging
+  the release PR. `.github/workflows/release.yml` builds, verifies, and attaches
+  the packages when the release is published. A manual run rehearses the same
+  packages and uploads them to its Actions run.
 - Packages, built by `tools/release/package.sh` and checked by
   `tools/release/verify.sh`:
   - Linux: `.tar.gz` and AppImage, built on Ubuntu 24.04; the binary may need
@@ -31,7 +32,7 @@ libraries, glibc limits, Windows zip quirks, flaky `hdiutil`).
   60 frames and saves a screenshot (uploaded as an artifact); Windows does a
   silent install and uninstall; macOS checks both architectures.
 - A tag must match the workspace version, and `docs/release-notes/<tag>.md`
-  must exist; tags containing `-alpha`, `-beta` or `-rc` are pre-releases.
+  must exist; the maintainer marks prerelease versions in GitHub.
 - macOS Developer ID signing and notarization run only when the Apple
   secrets are set; otherwise the app is ad-hoc signed.
 
