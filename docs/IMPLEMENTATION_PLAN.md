@@ -238,8 +238,10 @@ Conventions for every WP:
 ## Phase 3 — Integration: Sew & Drape (Alpha)
 
 ### P3.1 Sim thread & app integration (3 ew)
-- [x] Play/pause/reset UI (Space), sim on the UI thread
-- [ ] Sim thread, control messages, triple buffer
+- [x] Play/pause/reset UI (Space)
+- [x] Background rebuilds and fixed-timestep simulation with bounded job and
+      frame handoff
+- [ ] Measure viewport frame rate at full simulation load
 - [x] Dirty-piece rebuild on `DocEvent`s: unchanged pieces keep their drape
       and pins, changed pieces restart from their arrangement; [ ] remap (P2.9)
 - **AC:** UI stays ≥ 60 fps while the sim runs at full load.

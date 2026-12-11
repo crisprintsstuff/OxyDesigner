@@ -75,34 +75,30 @@ Rules:
 ## 4. Runtime data flow
 
 ```
- User input ──► Tool ──► Command ──► Document (pattern, scene) ──► change events
-                                                                       │
-          ┌────────────────────────────────────────────────────────────┤
-          ▼                                                            ▼
-  Mesh builder (oxy-mesh)                                      2D canvas redraw
-   - re-mesh dirty pieces only
-   - remap sim state (BaryMap)
-          │
-          ▼
-  Sim thread (oxy-sim) ◄── control msgs (play/pause/drag/pin) ── App
-          │
-          │  triple-buffered SimFrame (positions, normals)
-          ▼
-  Renderer (oxy-render) ──► 3D viewport
+ User input ──► Tool ──► Command ──► Document
+                                        │
+                                        ├──► 2D canvas redraw
+                                        └──► Pattern snapshot + simulation controls
+                                                        │
+                                                        ▼
+                                           Drape worker (mesh and solver)
+                                                        │
+                                                        ▼
+                                           Tagged drape frame ──► 3D viewport
 ```
 
 ### 4.1 Threading model
 
-- **UI thread:** event loop, egui, issues commands, submits render.
-- **Simulation thread:** owns `ClothWorld`. Receives messages over a
-  `crossbeam_channel`: `Rebuild(Arc<MeshSnapshot>)`, `Play`, `Pause`,
-  `Step(n)`, `DragStart/Update/End`, `SetParams`. It publishes frames into a
-  lock-free triple buffer (`triple_buffer` crate). The solver uses a dedicated
-  `rayon` pool sized to `num_cpus - 1`.
-- **Worker pool:** meshing, import/export and thumbnail generation run as
-  background jobs whose results are applied via commands on the UI thread.
-- The document is never mutated off the UI thread. Background work receives
-  immutable snapshots (`Arc`), which keeps undo/redo simple and race-free.
+- **UI thread:** handles input, edits the document, and submits rendering.
+- **Drape worker:** owns the cloth world, rebuilds it from a pattern snapshot,
+  and advances it at a fixed 60 Hz timestep. The editor uses elapsed wall
+  time to schedule up to four steps per batch and keeps at most one job
+  outstanding. Capping catch-up work keeps control changes responsive under
+  load.
+- Worker results contain render geometry and simulation stats. The editor
+  uses the revision to discard results for superseded patterns and clears
+  the displayed and exportable drape when replacing the document.
+- File import/export jobs and parallel solving are future work.
 
 ### 4.2 Identity and change tracking
 

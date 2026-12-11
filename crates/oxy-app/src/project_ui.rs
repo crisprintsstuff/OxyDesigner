@@ -10,6 +10,17 @@ use oxy_doc::project::EXTENSION;
 
 use crate::app::OxyApp;
 
+pub(crate) const NEW: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
+pub(crate) const OPEN: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
+pub(crate) const SAVE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+pub(crate) const SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+    egui::Key::S,
+);
+
 /// How often unsaved changes are written to the recovery file.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
 
@@ -118,11 +129,14 @@ impl OxyApp {
         }
     }
 
-    fn replace_document(&mut self, doc: Document) {
+    pub(crate) fn replace_document(&mut self, doc: Document) {
+        self.garment.replace_project();
         self.doc = doc;
         self.doc.drain_events();
         self.canvas_dirty = true;
         self.tools.cancel();
+        self.tools.selected_seam = None;
+        self.rename = None;
         self.mesh_preview.clear();
         self.frame_canvas_pending = true;
     }
@@ -166,12 +180,11 @@ impl OxyApp {
     /// and the dialogs.
     pub fn project_ui(&mut self, ctx: &egui::Context) {
         let (new, open, save, save_as) = ctx.input_mut(|i| {
-            use egui::{Key, Modifiers as M};
-            let save_as = i.consume_key(M::COMMAND | M::SHIFT, Key::S);
+            let save_as = i.consume_shortcut(&SAVE_AS);
             (
-                i.consume_key(M::COMMAND, Key::N),
-                i.consume_key(M::COMMAND, Key::O),
-                i.consume_key(M::COMMAND, Key::S),
+                i.consume_shortcut(&NEW),
+                i.consume_shortcut(&OPEN),
+                i.consume_shortcut(&SAVE),
                 save_as,
             )
         });
