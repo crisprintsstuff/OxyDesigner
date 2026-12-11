@@ -1,5 +1,36 @@
 # Testing and Validation
 
+## Current checks
+
+```sh
+cargo xtask ci
+cargo test -p oxy-doc --release --lib drapes
+cargo run -p oxy-cli --release -- drape --sample=t-shirt --seconds 4 --export /tmp/t-shirt.glb
+(cd tools/validate-gltf && npm install && node validate.mjs /tmp/t-shirt.glb)
+```
+
+Hosted CI also audits dependencies and runs a glTF export validation job.
+On Linux with Vulkan, set `OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan` when
+running workspace tests to require a GPU adapter. Mesa's lavapipe works.
+
+### Desktop smoke test
+
+1. Start the editor and press Space to drape the starter T-shirt. Save a copy
+   as an `.oxy` project.
+2. While simulation runs, create a new project. Check that the 2D canvas and
+   3D drape clear and garment export is unavailable.
+3. Reopen the saved shirt. Edit a sleeve in 2D and check the 3D mesh updates.
+   In Sewing, remove and recreate its closing seam and check the seam count.
+4. In the piece-name field, try Undo and Escape. Check that the pattern
+   history is preserved until you leave the field and undo a document edit.
+5. Run and pause the drape, export a GLB from the editor, and validate it as
+   shown above. Check both views at normal size and 800 × 500. Include
+   screenshots and identify the platforms and input devices exercised.
+
+[Normal window](images/editor-simulate.png) · [Narrow window](images/editor-narrow.png)
+
+The numbered sections below describe the broader validation plan.
+
 ## 1. Test pyramid
 
 | Level | What | Tools | Where |
