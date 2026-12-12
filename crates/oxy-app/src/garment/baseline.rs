@@ -27,7 +27,7 @@ pub(super) fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Wo
             pattern: pattern.clone(),
             body: Some(TriangleBvh::new(&body.positions, &body.triangles)),
             reset_all: changed.is_none(),
-            reset_pieces: changed.unwrap_or_default(),
+            dirty_pieces: changed.unwrap_or_default(),
         }),
         ..job()
     }
@@ -111,6 +111,7 @@ fn shirt_sleeve_edit_and_reload() {
     report("pinned", state.as_ref().unwrap(), &pinned);
     assert_eq!(pinned.frame.pinned_count(), 2);
     let before = state.as_ref().unwrap().snapshot();
+    let front_motion = state.as_ref().unwrap().piece_velocities(0).to_vec();
 
     let change = doc
         .execute(&PatternCommand::MoveVertices(
@@ -124,6 +125,7 @@ fn shirt_sleeve_edit_and_reload() {
     let d = state.as_ref().unwrap();
     report("edited", d, &edited);
     let after = d.snapshot();
+    assert_eq!(d.piece_velocities(0), front_motion);
     for (id, positions) in &before {
         if *id != sleeve {
             assert_eq!(&after[id], positions, "unaffected panel {id:?}");
@@ -155,11 +157,7 @@ fn shirt_sleeve_edit_and_reload() {
         reopened.frame.particle_count()
     );
     assert_eq!(edited.frame.seam_links, reopened.frame.seam_links);
-    // Observe current limitations without requiring an edited panel to reset.
-    eprintln!(
-        "edited sleeve matches fresh arrangement: {}",
-        after[&sleeve] == fresh.as_ref().unwrap().snapshot()[&sleeve]
-    );
+    assert_ne!(after[&sleeve], fresh.as_ref().unwrap().snapshot()[&sleeve]);
 }
 
 #[test]
@@ -463,4 +461,62 @@ fn seam_inspection_tracks_the_drape_and_isolation() {
     g.invalidate();
     assert_eq!(g.seam_at(p, &camera, rect, moved), None);
     assert!(!doc.history().can_undo());
+}
+
+#[test]
+#[ignore = "manual fit comparison"]
+fn remesh_metrics() {
+    let mut doc = sample::t_shirt();
+    let sleeve = doc
+        .pattern()
+        .pieces()
+        .find(|(_, p)| p.name == "Left sleeve")
+        .unwrap()
+        .0;
+    let hem = doc.pattern().piece(sleeve).unwrap().outline[0].edge;
+    let end = doc.pattern().edge(hem).unwrap().b;
+    let mut state = None;
+    let mut start = build(doc.pattern(), None);
+    start.steps = 180;
+    simulate(&mut state, start);
+    let change = doc
+        .execute(&PatternCommand::MoveVertices(
+            vec![end],
+            DVec2::new(0.020, 0.),
+        ))
+        .unwrap();
+    let t = Instant::now();
+    simulate(&mut state, build(doc.pattern(), Some(change.pieces)));
+    let rebuild = t.elapsed();
+    let t = Instant::now();
+    let result = simulate(&mut state, Work { steps: 30, ..job() });
+    let ms = t.elapsed().as_secs_f64() * 1000. / 30.;
+    let d = state.as_ref().unwrap();
+    let mut sum = 0.;
+    let mut count = 0;
+    for (i, p) in d.pieces.iter().enumerate() {
+        let x = d.piece_positions(i);
+        for tri in &p.mesh.triangles {
+            for k in 0..3 {
+                let (a, b) = (tri[k] as usize, tri[(k + 1) % 3] as usize);
+                sum += (x[a].distance(x[b]) as f64
+                    / p.mesh.positions[a].distance(p.mesh.positions[b])
+                    - 1.)
+                    .abs();
+                count += 1;
+            }
+        }
+    }
+    let inside = d
+        .world
+        .positions()
+        .iter()
+        .filter(|v| (1.0..1.35).contains(&v.y) && v.x.abs() < 0.16 && v.z.abs() < 0.09)
+        .count();
+    eprintln!(
+        "rebuild {rebuild:?} {ms:.2} ms/step, gap {:.3}mm, mean strain {:.3}%, {inside} inside torso",
+        result.frame.stats.max_seam_gap * 1000.,
+        sum * 100. / count as f64
+    );
+    assert!(result.message.is_none());
 }

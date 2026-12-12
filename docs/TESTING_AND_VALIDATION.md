@@ -28,8 +28,8 @@ cuff's right endpoint by 20 mm in local X, then rebuild without stepping.
 Serialize to an in-memory `.oxy` and load into a fresh simulation. All four
 pieces and eight seams must survive. Unchanged panels must keep their exact
 positions and the front pin through the edit. Compare particle and seam-link
-counts across reload. Report sleeve reset and pin loss as observations so
-Phase 2 can improve them.
+counts across reload. The original results below predate live transfer
+and saved pins.
 
 The timing test warms up for 120 steps and one render, then averages 30
 samples. Each sample runs one 1/60 s worker step including the frame snapshot,
@@ -69,6 +69,33 @@ move the source mesh. Reopen and confirm the same body, controls and pin.
 Clear pins and undo. Start a new project and check the placeholder and
 defaults return. Test recovery copies with
 `cargo test -p oxy-doc --test project authored_scene`.
+
+### Phase 2 live remeshing
+
+Run `cargo test -p oxy-doc draped_sheet_keeps_surface -- --nocapture`.
+After 36 steps change a 400 mm sheet from 20 to 13 mm spacing. The maximum
+distance from a new vertex to the old triangle surface measured 0.00006 mm
+against a 2 mm limit. Check motion, undo, redo and explicit placement.
+
+Run `cargo test -p oxy-app --bin oxydesigner remesh_metrics -- --ignored --nocapture`.
+Drape the starter shirt for 180 steps, widen the left cuff by 20 mm and
+sample after 30 more steps. The same test ran on the scene data merge
+(`3eca02c`) and with live transfer on Linux. Timings are single runs.
+
+| Measure | Scene data | Live transfer |
+|---|---:|---:|
+| Rebuild (ms) | 12.34 | 7.13 |
+| Mean step (ms) | 39.43 | 43.89 |
+| Maximum seam gap (mm) | 0.210 | 0.168 |
+| Mean absolute triangle edge strain (%) | 1.811 | 1.736 |
+| Vertices inside the torso test box | 0 | 0 |
+
+Pause a draped shirt and change the left sleeve spacing from 20 to 14 mm.
+Undo and redo. Check the mesh density changes and the sleeve stays on the
+arm. On a test panel with a distant pin and a valid pin, choose *Remove
+unbound pins*. The valid pin should stay fixed. Undo restores the warning.
+
+![Unbound pin warning in Simulate](images/pin-repair.png)
 
 ### Desktop smoke test
 

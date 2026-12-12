@@ -423,3 +423,26 @@ fn regression_smoothing_case() {
         0.03828336942202257,
     );
 }
+
+#[test]
+fn moving_a_cuff_carries_its_pin_and_undo_restores_it() {
+    let mut p = Pattern::new();
+    let piece = with(&mut p, |r| {
+        ops::create_rectangle(r, "cuff", v(0.4, 0.2), Transform2::IDENTITY)
+    })
+    .unwrap();
+    let end = p.edge(p.piece_edges(piece)[0]).unwrap().b;
+    let pin = Pin {
+        piece,
+        local: v(0.2, 0.),
+        target: oxy_math::Vec3::Y,
+    };
+    with(&mut p, |r| r.scene_mut().pins.push(pin));
+    let mut rec = Recorder::new(&mut p);
+    ops::move_vertices(&mut rec, &[end], v(0.02, 0.)).unwrap();
+    let patch = rec.finish();
+    assert!(p.scene().pins[0].local.distance(v(0.21, 0.)) < 1e-9);
+    assert_eq!(p.scene().pins[0].target, pin.target);
+    patch.revert(&mut p);
+    assert_eq!(p.scene().pins, [pin]);
+}

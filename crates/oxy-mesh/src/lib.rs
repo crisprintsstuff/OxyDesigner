@@ -5,10 +5,11 @@
 //! - [`region`]: quality constrained-Delaunay triangulation of 2D regions,
 //!   used to mesh pattern pieces (P1.6).
 //!
-//! State remapping (P2.9) lands here later.
+//! - [`remap`]: transfer cloth fields between rest triangulations.
 
 pub mod primitives;
 pub mod region;
+pub mod remap;
 mod trimesh;
 
 pub use trimesh::{MeshError, TriMesh};

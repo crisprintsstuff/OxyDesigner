@@ -25,7 +25,8 @@ and whole-edge sewing including many-to-many seams. Partial-edge sewing and
 A background XPBD solver handles directional stretch, bending, progressive
 sewing, body contact and vertex–face self-contact. Eight fabric presets,
 headless metrics, GLB and OBJ/MTL export and desktop packaging are in place.
-Changed panels restart from placement. Isolation affects only the 3D display.
+Live pattern edits transfer drape and motion to the new mesh. Explicit
+placement restarts the moved panels. Isolation affects only the 3D display.
 Exclude removes a panel from simulation. Project format 1.4 also saves the
 imported body, pins and simulation controls. Settled cloth is still temporary.
 
@@ -36,8 +37,9 @@ orthographic views, selection framing, wireframe, face colours, avatar
 opacity and temporary isolation are in place. Paused Move and Rotate
 handles place visible panels together in one undo step. [Seam inspection](TESTING_AND_VALIDATION.md#seam-inspection)
 links edge ranges and sewing directions across both views and the seam list.
-Phase 2 has started with [authored scene data](adr/0009-fitting-scene.md).
-Next is transferring drape and velocity when a panel is remeshed.
+Phase 2 includes [authored scene data](adr/0009-fitting-scene.md) and
+[live remeshing](TESTING_AND_VALIDATION.md#phase-2-live-remeshing).
+Next is saving and validating optional snapshots to resume a settled fitting.
 
 ## Delivery sequence
 

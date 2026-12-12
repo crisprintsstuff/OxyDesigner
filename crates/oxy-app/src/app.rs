@@ -1265,8 +1265,12 @@ impl OxyApp {
                     // Seams change mesh sampling on both sides: re-mesh them.
                     if changes.seams_changed {
                         self.mesh_preview.clear();
+                        self.garment.pattern_changed(
+                            &self.doc.pattern().pieces().map(|(id, _)| id).collect(),
+                        );
+                    } else {
+                        self.garment.pattern_changed(&changes.pieces);
                     }
-                    self.garment.pattern_changed(&changes.pieces);
                     self.canvas_dirty = true;
                 }
                 DocEvent::SelectionChanged => self.canvas_dirty = true,

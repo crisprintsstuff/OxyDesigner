@@ -56,7 +56,7 @@ picking. Scene persistence can start once selection references are defined.
   and world targets. Include dirty tracking, undo, autosave and relinking.
   Format 1.4 embeds the transformed surface. Reimport replaces the copy.
   The scene fixture and legacy projects cover both paths.
-- [ ] **Remesh (P2.9, P3.1).** Preserve unchanged pieces. Interpolate
+- [x] **Remesh (P2.9, P3.1).** Preserve unchanged pieces. Interpolate
   positions and velocities on old rest triangles using edit correspondence.
   Relax new regions, rebind pins and flag lost attachments for repair.
   Keep explicit rearrangement and reset available.
@@ -347,7 +347,7 @@ Conventions for every WP:
 - **AC:** nightly job running all scenes with metric thresholds.
 
 ### P2.9 State remapping (2 ew) — deps: P1.6, P2.1
-- [ ] `BaryMap` building & state transfer (SIMULATION §9)
+- [x] `BaryMap` building & state transfer (SIMULATION §9)
 - **AC:** re-meshing a draped sheet at a different resolution keeps
   positions within 2 mm of the original surface.
 
@@ -360,8 +360,8 @@ Conventions for every WP:
 - [x] Background rebuilds and fixed-timestep simulation with bounded job and
       frame handoff
 - [ ] Measure viewport frame rate at full simulation load
-- [x] Dirty-piece rebuild on `DocEvent`s: unchanged pieces keep their drape
-      and pins, changed pieces restart from their arrangement; [ ] remap (P2.9)
+- [x] Rebuild dirty pieces on `DocEvent`s, transfer drape and motion
+      (P2.9), rebind pins and report unbound targets
 - **AC:** UI stays ≥ 60 fps while the sim runs at full load.
 
 ### P3.2 Sewing tools (4 ew)

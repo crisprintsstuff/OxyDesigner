@@ -70,8 +70,8 @@ pub struct Garment {
     handles: Vec<MeshHandle>,
     /// The worker needs a new pattern snapshot.
     dirty: bool,
-    /// Pieces whose drape must restart from their arrangement.
-    reset_pieces: BTreeSet<PieceId>,
+    /// Pieces that need a new rest mesh.
+    dirty_pieces: BTreeSet<PieceId>,
     /// Restart every piece from its arrangement.
     reset_all: bool,
     pub running: bool,
@@ -104,7 +104,7 @@ impl Default for Garment {
             submitted_pins: Vec::new(),
             handles: Vec::new(),
             dirty: true,
-            reset_pieces: BTreeSet::new(),
+            dirty_pieces: BTreeSet::new(),
             reset_all: true,
             running: false,
 
@@ -133,12 +133,13 @@ struct Rebuild {
     pattern: Pattern,
     body: Option<TriangleBvh>,
     reset_all: bool,
-    reset_pieces: BTreeSet<PieceId>,
+    dirty_pieces: BTreeSet<PieceId>,
 }
 
 #[derive(Debug)]
 pub struct DrapeFrame {
     pub stats: StepStats,
+    pub unbound: Vec<Pin>,
     pub time: f32,
     pub seam_links: usize,
     pub sewing: bool,
@@ -193,15 +194,16 @@ impl Worker {
 fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
     let mut message = None;
     let topology = work.rebuild.map(|job| {
-        let mut keep = if job.reset_all {
-            BTreeMap::new()
-        } else {
-            drape.as_ref().map(Drape::snapshot).unwrap_or_default()
+        let next = match drape.as_ref() {
+            Some(old) if !job.reset_all => drape::rebuild(
+                &job.pattern,
+                work.settings,
+                job.body,
+                old,
+                &job.dirty_pieces,
+            ),
+            _ => drape::build(&job.pattern, work.settings, job.body, &BTreeMap::new()),
         };
-        for piece in &job.reset_pieces {
-            keep.remove(piece);
-        }
-        let next = drape::build(&job.pattern, work.settings, job.body, &keep);
         if let Some((_, error)) = next.skipped.first() {
             message = Some(format!(
                 "{} piece(s) could not be meshed for simulation: {error}",
@@ -233,6 +235,7 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
         topology,
         frame: DrapeFrame {
             boundaries: d.boundaries.clone(),
+            unbound: d.unbound.clone(),
             stats: d.world.last_stats(),
             time: d.world.time(),
             seam_links: d.world.seam_link_count(),
@@ -293,10 +296,10 @@ impl Garment {
         self.reset();
     }
 
-    /// The pattern changed: rebuild, restarting only the changed pieces.
+    /// The pattern changed: remesh affected panels and transfer their drape.
     pub fn pattern_changed(&mut self, pieces: &BTreeSet<PieceId>) {
         self.invalidate();
-        self.reset_pieces.extend(pieces.iter().copied());
+        self.dirty_pieces.extend(pieces.iter().copied());
     }
 
     fn invalidate(&mut self) {
@@ -311,7 +314,7 @@ impl Garment {
     pub fn reset(&mut self) {
         self.invalidate();
         self.reset_all = true;
-        self.reset_pieces.clear();
+        self.dirty_pieces.clear();
         self.accumulated = 0.0;
     }
 
@@ -389,7 +392,7 @@ impl Garment {
                 pattern: pattern.clone(),
                 body: self.body.clone(),
                 reset_all: std::mem::take(&mut self.reset_all),
-                reset_pieces: std::mem::take(&mut self.reset_pieces),
+                dirty_pieces: std::mem::take(&mut self.dirty_pieces),
             });
             self.dirty = false;
             self.accumulated -= steps as f64 * SIM_STEP;
@@ -662,6 +665,7 @@ impl Garment {
                 let mut pins = pattern.scene().pins.clone();
                 pins.retain(|p| {
                     p.piece != piece
+                        || frame.unbound.contains(p)
                         || drape::nearest(p.local, mesh.uvs.iter().map(|q| q.as_dvec2()))
                             != Some(offset)
                 });
@@ -734,7 +738,7 @@ mod tests {
                 pattern: doc.pattern().clone(),
                 body: None,
                 reset_all: true,
-                reset_pieces: BTreeSet::new(),
+                dirty_pieces: BTreeSet::new(),
             }),
             settings: SimSettings::default(),
             steps,
@@ -764,13 +768,13 @@ mod tests {
     }
 
     #[test]
-    fn garment_builds_from_the_sample_and_restarts_changed_pieces() {
+    fn garment_builds_from_the_sample_and_marks_changed_pieces() {
         let doc = oxy_doc::sample::tank_top();
         let mut g = Garment::default();
         assert!(g.dirty);
         let first = doc.pattern().pieces().next().unwrap().0;
         g.pattern_changed(&[first].into_iter().collect());
-        assert!(g.reset_pieces.contains(&first));
+        assert!(g.dirty_pieces.contains(&first));
         g.reset();
         assert!(g.reset_all);
     }

@@ -22,9 +22,9 @@ oxy-io.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+oxy-mesh.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
-oxy-mesh.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

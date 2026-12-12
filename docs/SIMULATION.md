@@ -257,24 +257,27 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
 
 ## 9. Live edits and state remapping
 
-Format 1.4 binds each authored pin to the nearest rest vertex on its piece
-and sets that particle to the saved world target with zero velocity. A pin
-edit updates the running world without remeshing. On a rebuild, the worker
-resolves the same attachments against the new mesh. Placement or deletion
-removes that piece's pins in the same undo step. Reset keeps authored pins.
-The remaining transfer design follows.
+The worker rebuilds from its last complete world. It reuses unchanged
+piece meshes and resamples both sides after sewing edits. A piece with the
+same placement and rest vertices keeps its positions and velocities exactly.
+A different placement or orientation starts that piece from arrangement.
+Reset drape starts a fresh world. Live rebuilds retain the simulation clock.
 
-When the user edits a pattern while the simulation is running:
+For a changed mesh, `oxy_mesh::BaryMap` indexes the previous triangles of
+that piece in a 2D bounding box tree. Each new material point samples 3D
+position and velocity using barycentric weights in the old rest triangle.
+For added fabric, the nearest boundary supplies velocity. Extend position
+along the triangle tangent by at most the added rest distance. Four passes
+relax edge lengths, moving only the new material. Rebuild seam links from
+the authored edges and apply pin targets after transfer.
 
-1. `oxy-mesh` re-meshes only the dirty pieces.
-2. A `BaryMap` maps each new rest-space vertex to (old triangle, barycentric)
-   in the *old* rest mesh of the same piece (via the 2D point location in
-   the old CDT; for points outside, use the nearest triangle + clamped
-   extrapolation).
-3. New 3D positions/velocities are interpolated from the old 3D state. This
-   preserves the drape across edits.
-4. Seams/pins on changed edges are recomputed from their parametric
-   definitions.
+Moving vertices or reshaping an edge carries its boundary pins by fractional
+arc length in the same undo step. Interior pins retain local coordinates.
+A pin binds to the nearest rest vertex within 1.5 particle spacings, holds
+its world target and zeros velocity. A distant pin, a second pin on an
+occupied vertex or a pin on an unmeshable panel stays in the document and
+is reported for repair. Excluded panels keep their pins dormant. Pin-only
+edits update the running world directly.
 
 ## 10. Special effects
 

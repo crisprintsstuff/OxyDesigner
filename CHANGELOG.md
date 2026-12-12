@@ -8,6 +8,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Editing a panel or changing its particle distance keeps the live drape
+  and motion. Boundary pins follow edited edges. Simulate flags pins that
+  could not bind and lets you remove them in one undoable step.
 - Project format 1.4 saves the imported avatar surface, simulation controls
   and pins in projects and recovery copies. Each edit supports undo and redo.
   The CLI uses the same fitting data.
