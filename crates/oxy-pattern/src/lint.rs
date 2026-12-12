@@ -86,6 +86,7 @@ pub fn lint(p: &Pattern) -> Vec<Issue> {
 /// mismatch, self-intersection), a failure here means the data is corrupt
 /// and must not be loaded. Returns the first problem found.
 pub fn validate_structure(p: &Pattern) -> Result<(), String> {
+    p.scene().validate(p)?;
     let finite = |v: oxy_math::DVec2| v.is_finite();
     for (id, piece) in p.pieces() {
         let t = piece.transform;

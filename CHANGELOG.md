@@ -8,6 +8,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Project format 1.4 saves the imported avatar surface, simulation controls
+  and pins in projects and recovery copies. Each edit supports undo and redo.
+  The CLI uses the same fitting data.
 - Sewing now lets you inspect a seam from either view. Direction arrows
   follow the selected ranges on the 2D pattern and moving 3D cloth.
 - Paused Move and Rotate handles for single panels and groups in Simulate.

@@ -19,7 +19,7 @@ project.oxy
 └── thumbnail.png
 ```
 
-**Implemented today (format 1.3):** `manifest.json` and `pattern.json` only.
+**Implemented today (format 1.4):** `manifest.json` and `pattern.json` only.
 The other entries arrive with the phases that need them. Format 1.1 added two
 optional fields to each piece: `arrangement` (its initial 3D placement:
 `angle`, `height`, `radius`, `offset`, `axis`, `wrap`) and `fabric` (a preset
@@ -34,7 +34,7 @@ ignore this rotation and discard it on save.
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 3 },
+  "format_version": { "major": 1, "minor": 4 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json"]
@@ -44,6 +44,21 @@ ignore this rotation and discard it on save.
 `pattern.json` is the serialised `oxy_pattern::Pattern`: one object per
 entity kind (`pieces`, `vertices`, `edges`, `lines`, `seams`), each holding
 `next` (the next unused ID) and `items` (ID → entity).
+
+Format 1.4 adds an optional `scene` in `pattern.json`. See the
+[fixture](../crates/oxy-doc/tests/golden/scene_v1_4.json) and
+[ADR-0009](adr/0009-fitting-scene.md). Default scenes are omitted.
+
+- `avatar` stores a display name, positions in world metres after import
+  transforms and triangle indices. Null selects the placeholder.
+- `simulation` stores substeps, sewing speed (m/s), damping (1/s) and
+  switches for gravity, floor and self-collision.
+- `pins` stores piece IDs, piece-local rest points (2D metres) and fixed
+  targets (3D metres). Excluded pieces retain their pins.
+
+Older files use the placeholder, default settings and no pins. Older
+readers drop scene data on save. The 256 MiB uncompressed entry limit
+includes the embedded surface. The project contains no settled snapshot.
 
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer

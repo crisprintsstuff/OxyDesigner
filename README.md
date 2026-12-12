@@ -88,7 +88,8 @@ choose **Move** or **Rotate**. Drag a handle along a world axis or around
 the shared centre (red X, green Y, blue Z). Orbit to reveal an edge-on
 ring. Only visible selected panels move. Press Escape to cancel or release
 to commit one undo step. Placement restarts those panels from their arranged
-shape and clears their pins. Undo restores placement, not the settled cloth.
+shape and clears their pins. Undo restores placement and pins. Settled cloth
+is rebuilt.
 Starting playback switches either tool to Grab.
 
 **Inspect a panel** — Select a sleeve, press `I` to isolate it in 3D and
@@ -120,6 +121,17 @@ also rotates and flips them. *Edit* has undo/redo
 `Ctrl+Shift+S`). Use Command in place of Ctrl on macOS. Unsaved work is autosaved
 every two minutes and offered back after a crash. Import meshes with *File → Import avatar mesh…* or by dropping a file
 on the window (dropping a `.oxy` file opens it as a project).
+
+**Save a fitting** — Projects and recovery copies include the imported
+avatar surface, simulation controls and pins. You can move the original
+mesh file. Import it again to replace the embedded copy. Only share the
+project if you can redistribute that surface. Undo works for avatar changes,
+settings, pin toggles and Clear pins. Reset drape keeps the pins.
+
+Reopening starts the cloth from its arrangement with the saved pins held
+at their world targets. Settled cloth and velocity are still temporary.
+Older builds discard the new fitting data on save. The CLI uses the project
+body and controls unless overridden with `--avatar` or `--no-self-collision`.
 
 ## Working with the Oxy suite
 

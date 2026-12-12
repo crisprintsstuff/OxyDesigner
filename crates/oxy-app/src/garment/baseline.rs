@@ -16,7 +16,7 @@ fn job() -> Work {
         settings: SimSettings::default(),
         steps: 0,
         drag: None,
-        pins: Vec::new(),
+        pins: None,
     }
 }
 
@@ -30,6 +30,16 @@ pub(super) fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Wo
             reset_pieces: changed.unwrap_or_default(),
         }),
         ..job()
+    }
+}
+
+fn authored_pin(d: &Drape, i: u32) -> Pin {
+    let (panel, vertex) = d.locate(i).unwrap();
+    let piece = &d.pieces[panel];
+    Pin {
+        piece: piece.piece,
+        local: piece.mesh.positions[vertex as usize],
+        target: d.world.positions()[i as usize],
     }
 }
 
@@ -87,10 +97,17 @@ fn shirt_sleeve_edit_and_reload() {
     let d = state.as_ref().unwrap();
     report("initial", d, &first);
     let pins = vec![
-        PinEdit::Toggle(particle(d, sleeve, DVec2::ZERO)),
-        PinEdit::Toggle(particle(d, front, DVec2::ZERO)),
+        authored_pin(d, particle(d, sleeve, DVec2::ZERO)),
+        authored_pin(d, particle(d, front, DVec2::ZERO)),
     ];
-    let pinned = simulate(&mut state, Work { pins, ..job() });
+    doc.execute(&PatternCommand::SetPins(pins.clone())).unwrap();
+    let pinned = simulate(
+        &mut state,
+        Work {
+            pins: Some(pins),
+            ..job()
+        },
+    );
     report("pinned", state.as_ref().unwrap(), &pinned);
     assert_eq!(pinned.frame.pinned_count(), 2);
     let before = state.as_ref().unwrap().snapshot();
@@ -130,6 +147,8 @@ fn shirt_sleeve_edit_and_reload() {
     }
     let mut fresh = None;
     let reopened = simulate(&mut fresh, build(&loaded, None));
+    assert_eq!(reopened.frame.pinned_count(), 2);
+    assert_eq!(edited.frame.pinned, reopened.frame.pinned);
     report("reopened", fresh.as_ref().unwrap(), &reopened);
     assert_eq!(
         edited.frame.particle_count(),
@@ -267,13 +286,8 @@ fn isolation_keeps_the_shirt_and_pins_intact() {
     let sleeve = d.pieces[2].piece;
     let a = particle(d, front, DVec2::ZERO);
     let b = particle(d, sleeve, DVec2::ZERO);
-    let pinned = simulate(
-        &mut state,
-        Work {
-            pins: vec![PinEdit::Toggle(a), PinEdit::Toggle(b)],
-            ..job()
-        },
-    );
+    let pins = Some(vec![authored_pin(d, a), authored_pin(d, b)]);
+    let pinned = simulate(&mut state, Work { pins, ..job() });
     let mut g = Garment {
         frame: Some(pinned.frame),
         frame_revision: Some(0),

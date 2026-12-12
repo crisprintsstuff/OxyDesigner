@@ -63,6 +63,7 @@ impl<K: Key, V: Clone + PartialEq> Changes<K, V> {
 /// A reversible set of changes to a [`Pattern`].
 #[derive(Clone, Debug, Default)]
 pub struct Patch {
+    scene: Option<Box<(crate::Scene, crate::Scene)>>,
     pieces: Changes<PieceId, Piece>,
     vertices: Changes<VertexId, Vertex>,
     edges: Changes<EdgeId, Edge>,
@@ -71,8 +72,14 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// Whether the command changed authored fitting data.
+    pub fn touches_scene(&self) -> bool {
+        self.scene.is_some()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.pieces.map.is_empty()
+        self.scene.is_none()
+            && self.pieces.map.is_empty()
             && self.vertices.map.is_empty()
             && self.edges.map.is_empty()
             && self.lines.map.is_empty()
@@ -90,6 +97,13 @@ impl Patch {
     }
 
     fn apply_dir(&self, p: &mut Pattern, forward: bool) {
+        if let Some(pair) = &self.scene {
+            p.scene = if forward {
+                pair.1.clone()
+            } else {
+                pair.0.clone()
+            };
+        }
         self.pieces.apply(&mut p.pieces, forward);
         self.vertices.apply(&mut p.vertices, forward);
         self.edges.apply(&mut p.edges, forward);
@@ -100,6 +114,13 @@ impl Patch {
     /// Combine with a patch recorded right after this one (e.g. successive
     /// drag steps) so that one undo reverts both.
     pub fn absorb(&mut self, later: Patch) {
+        if let Some(next) = later.scene {
+            if let Some(current) = &mut self.scene {
+                current.1 = next.1;
+            } else {
+                self.scene = Some(next);
+            }
+        }
         self.pieces.absorb(later.pieces);
         self.vertices.absorb(later.vertices);
         self.edges.absorb(later.edges);
@@ -173,6 +194,14 @@ impl<'a> Recorder<'a> {
         }
     }
 
+    /// Record the original scene once for exact rollback and undo.
+    pub fn scene_mut(&mut self) -> &mut crate::Scene {
+        self.patch
+            .scene
+            .get_or_insert_with(|| Box::new((self.pattern.scene.clone(), Default::default())));
+        &mut self.pattern.scene
+    }
+
     /// Read access to the pattern as currently edited.
     pub fn pattern(&self) -> &Pattern {
         self.pattern
@@ -239,6 +268,13 @@ impl<'a> Recorder<'a> {
 
     fn finalize(&mut self) {
         let p = &*self.pattern;
+        if let Some(pair) = &mut self.patch.scene {
+            if pair.0 == p.scene {
+                self.patch.scene = None;
+            } else {
+                pair.1 = p.scene.clone();
+            }
+        }
         self.patch.pieces.finish(&p.pieces);
         self.patch.vertices.finish(&p.vertices);
         self.patch.edges.finish(&p.edges);

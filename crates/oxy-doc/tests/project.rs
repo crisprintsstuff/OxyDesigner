@@ -272,6 +272,19 @@ fn rejects_non_projects_and_newer_versions() {
         r#"{"format":"oxydesigner-project","format_version":{"major":1,"minor":7},"future":true}"#;
     assert!(project::read_project(Cursor::new(zip_with(minor, &json))).is_ok());
 
+    for invalid in [
+        serde_json::json!({"simulation":{"substeps":0}}),
+        serde_json::json!({"avatar":{"name":"bad","positions":[[0,0,0]],"triangles":[[0,1,2]]}}),
+        serde_json::json!({"pins":[{"piece":9999,"local":[0,0],"target":[0,0,0]}]}),
+    ] {
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value["scene"] = invalid;
+        assert!(matches!(
+            project::read_project(Cursor::new(zip_with(minor, &value.to_string()))),
+            Err(ProjectError::Corrupt(_))
+        ));
+    }
+
     // Dangling references are refused, not loaded.
     let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
     value["edges"]["items"]["1"]["a"] = serde_json::json!(9999);
@@ -344,4 +357,88 @@ fn arrangement_tilt_survives_save_and_load() {
     );
     let back = project::read_project(Cursor::new(bytes)).unwrap();
     assert_eq!(back.piece(p).unwrap().arrangement.tilt, 0.7);
+}
+
+#[test]
+fn authored_scene_is_undoable_and_in_recovery_copies() {
+    use oxy_math::Vec3;
+    use oxy_pattern::{Avatar, Pin, Simulation};
+    let mut doc = sample();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.oxy");
+    let recovery = dir.path().join("recovery.oxy");
+    doc.save_as(&path).unwrap();
+    let piece = doc.pattern().pieces().next().unwrap().0;
+    let body = Avatar {
+        name: "Test triangle".into(),
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+        triangles: vec![[0, 1, 2]],
+    };
+    assert!(
+        doc.execute(&C::SetAvatar(Some(body.into())))
+            .unwrap()
+            .scene_changed
+    );
+    assert!(doc.is_dirty());
+    doc.undo().unwrap();
+    assert!(!doc.is_dirty());
+    assert!(doc.pattern().scene().avatar.is_none());
+    doc.redo().unwrap();
+    for substeps in [11, 12] {
+        doc.execute(&C::SetSimulation(Simulation {
+            substeps,
+            gravity: false,
+            ..Default::default()
+        }))
+        .unwrap();
+    }
+    doc.end_interaction();
+    doc.undo().unwrap();
+    assert_eq!(doc.pattern().scene().simulation, Simulation::default());
+    doc.redo().unwrap();
+    let pin = Pin {
+        piece,
+        local: v(0., 0.),
+        target: Vec3::new(0.25, 1., 0.),
+    };
+    doc.execute(&C::SetPins(vec![pin])).unwrap();
+    let scene = doc.pattern().scene().clone();
+    let golden = golden_dir().join("scene_v1_4.json");
+    let output = serde_json::to_string_pretty(&scene).unwrap();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &output).unwrap();
+    }
+    assert_eq!(output, std::fs::read_to_string(golden).unwrap());
+    doc.save_copy(&recovery).unwrap();
+    assert!(doc.is_dirty());
+    assert_eq!(Document::open(&recovery).unwrap().pattern().scene(), &scene);
+    doc.save_as(&path).unwrap();
+    let mut reopened = Document::open(&path).unwrap();
+    assert_eq!(reopened.pattern().scene(), &scene);
+    let settings = oxy_doc::drape::settings(reopened.pattern());
+    assert_eq!(settings.substeps, 12);
+    assert_eq!(settings.gravity, Vec3::ZERO);
+    let d = oxy_doc::drape::build(reopened.pattern(), settings, None, &Default::default());
+    assert_eq!(d.world.pinned_count(), 1);
+    assert!(
+        (0..d.world.particle_count())
+            .any(|i| d.world.is_pinned(i as u32) && d.world.positions()[i] == pin.target)
+    );
+    for action in [
+        C::SetPins(vec![]),
+        C::SetArrangement(
+            piece,
+            oxy_pattern::Arrangement {
+                height: 1.5,
+                ..Default::default()
+            },
+        ),
+        C::DeletePieces(vec![piece]),
+    ] {
+        reopened.execute(&action).unwrap();
+        assert!(reopened.pattern().scene().pins.is_empty());
+        reopened.undo().unwrap();
+        assert_eq!(reopened.pattern().scene(), &scene);
+        assert!(!reopened.is_dirty());
+    }
 }

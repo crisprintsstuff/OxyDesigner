@@ -257,6 +257,13 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
 
 ## 9. Live edits and state remapping
 
+Format 1.4 binds each authored pin to the nearest rest vertex on its piece
+and sets that particle to the saved world target with zero velocity. A pin
+edit updates the running world without remeshing. On a rebuild, the worker
+resolves the same attachments against the new mesh. Placement or deletion
+removes that piece's pins in the same undo step. Reset keeps authored pins.
+The remaining transfer design follows.
+
 When the user edits a pattern while the simulation is running:
 
 1. `oxy-mesh` re-meshes only the dirty pieces.

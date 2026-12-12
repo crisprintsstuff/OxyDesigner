@@ -20,6 +20,12 @@ pub trait Command {
 /// The built-in pattern edits, one per [`oxy_pattern::ops`] operation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternCommand {
+    /// Replace the embedded body or switch to the placeholder.
+    SetAvatar(Option<std::sync::Arc<Avatar>>),
+    /// Replace editable solver settings.
+    SetSimulation(Simulation),
+    /// Replace all authored pins.
+    SetPins(Vec<Pin>),
     CreatePolygon {
         name: String,
         points: Vec<DVec2>,
@@ -77,6 +83,9 @@ impl Command for PatternCommand {
     fn label(&self) -> String {
         use PatternCommand::*;
         match self {
+            SetAvatar(_) => "Replace avatar",
+            SetSimulation(_) => "Simulation settings",
+            SetPins(_) => "Edit pins",
             CreatePolygon { .. }
             | CreatePiece { .. }
             | CreateRectangle { .. }
@@ -109,6 +118,27 @@ impl Command for PatternCommand {
     fn apply(&self, rec: &mut Recorder<'_>) -> Result<(), EditError> {
         use PatternCommand::*;
         match self {
+            SetAvatar(a) => {
+                rec.scene_mut().avatar = a.clone();
+                rec.pattern()
+                    .scene()
+                    .validate(rec.pattern())
+                    .map_err(EditError::InvalidParameter)
+            }
+            SetSimulation(s) => {
+                rec.scene_mut().simulation = *s;
+                rec.pattern()
+                    .scene()
+                    .validate_controls(rec.pattern())
+                    .map_err(EditError::InvalidParameter)
+            }
+            SetPins(pins) => {
+                rec.scene_mut().pins.clone_from(pins);
+                rec.pattern()
+                    .scene()
+                    .validate_controls(rec.pattern())
+                    .map_err(EditError::InvalidParameter)
+            }
             CreatePolygon {
                 name,
                 points,
@@ -171,6 +201,7 @@ impl Command for PatternCommand {
             MoveVertices(ids, _) => Some(format!("move {ids:?}")),
             SetEdgeShape(e, _) => Some(format!("shape {e:?}")),
             SetTransform(p, _) => Some(format!("transform {p:?}")),
+            SetSimulation(_) => Some("simulation".into()),
             // Slider drags in the inspector.
             SetArrangement(p, _) => Some(format!("arrange {p:?}")),
             SetParticleDistance(p, _) => Some(format!("particle distance {p:?}")),

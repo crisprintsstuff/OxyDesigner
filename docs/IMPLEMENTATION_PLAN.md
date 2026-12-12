@@ -51,10 +51,11 @@ picking. Scene persistence can start once selection references are defined.
 
 ## Phase 2 — Resume a fitting
 
-- [ ] **Scene data (P1.2, P1.3, P3.4).** Persist avatar reference or embedded
+- [x] **Scene data (P1.2, P1.3, P3.4).** Persist avatar reference or embedded
   asset, transform, settings and pins with piece-local pattern coordinates
   and world targets. Include dirty tracking, undo, autosave and relinking.
-  Add versioned fixtures and test old projects without rewriting goldens.
+  Format 1.4 embeds the transformed surface. Reimport replaces the copy.
+  The scene fixture and legacy projects cover both paths.
 - [ ] **Remesh (P2.9, P3.1).** Preserve unchanged pieces. Interpolate
   positions and velocities on old rest triangles using edit correspondence.
   Relax new regions, rebind pins and flag lost attachments for repair.
@@ -221,7 +222,8 @@ Conventions for every WP:
 
 ### P1.3 Project I/O (2 ew) — deps: P1.2
 - [x] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json
-- [ ] Asset entries (textures, avatars) — body in Phase 2, textures in Phase 6
+- [x] Embedded avatar surface, settings and pins in pattern.json
+- [ ] Texture assets in Phase 6
 - [x] Versioning + migration scaffold, golden files
 - [x] Autosave + recovery
 - [x] App: New/Open/Save/Save As, unsaved-changes prompt, title with
@@ -384,7 +386,7 @@ Conventions for every WP:
       freeze, exclude, isolate in 3D, reset to arrangement;
       [ ] ID-buffer picking, box pin
 - [x] Undo integration for 3D placement handles
-- [ ] Undo integration for pins
+- [x] Undo integration for pins
 - **AC:** drag is stable (no explosion) at 10× gravity pull.
 
 ### P3.5 Fabric panel (2 ew)

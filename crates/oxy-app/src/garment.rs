@@ -15,7 +15,7 @@ use oxy_doc::drape::{self, Drape};
 use oxy_io::obj_export::ExportPiece;
 use oxy_math::{Mat4, Ray3, Vec2, Vec3, Vec4};
 use oxy_mesh::TriMesh;
-use oxy_pattern::{Pattern, PieceId};
+use oxy_pattern::{Pattern, PieceId, Pin};
 use oxy_render::{MeshHandle, OrbitCamera, Viewport3d};
 use oxy_sim::{SimSettings, StepStats};
 
@@ -66,7 +66,7 @@ pub struct Garment {
     accumulated: f64,
     was_running: bool,
     drag: Option<(u32, Vec3)>,
-    pins: Vec<PinEdit>,
+    submitted_pins: Vec<Pin>,
     handles: Vec<MeshHandle>,
     /// The worker needs a new pattern snapshot.
     dirty: bool,
@@ -75,7 +75,7 @@ pub struct Garment {
     /// Restart every piece from its arrangement.
     reset_all: bool,
     pub running: bool,
-    pub settings: SimSettings,
+
     pub tool: Tool3d,
     pub visible: bool,
     pub face_colors: bool,
@@ -101,13 +101,13 @@ impl Default for Garment {
             accumulated: 0.0,
             was_running: false,
             drag: None,
-            pins: Vec::new(),
+            submitted_pins: Vec::new(),
             handles: Vec::new(),
             dirty: true,
             reset_pieces: BTreeSet::new(),
             reset_all: true,
             running: false,
-            settings: SimSettings::default(),
+
             tool: Tool3d::Grab,
             visible: true,
             face_colors: false,
@@ -126,7 +126,7 @@ struct Work {
     settings: SimSettings,
     steps: usize,
     drag: Option<(u32, Vec3)>,
-    pins: Vec<PinEdit>,
+    pins: Option<Vec<Pin>>,
 }
 
 struct Rebuild {
@@ -134,12 +134,6 @@ struct Rebuild {
     body: Option<TriangleBvh>,
     reset_all: bool,
     reset_pieces: BTreeSet<PieceId>,
-}
-
-#[derive(Debug)]
-enum PinEdit {
-    Toggle(u32),
-    Clear,
 }
 
 #[derive(Debug)]
@@ -207,24 +201,7 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
         for piece in &job.reset_pieces {
             keep.remove(piece);
         }
-        let pins: Vec<_> = drape
-            .iter()
-            .flat_map(|d| {
-                (0..d.world.particle_count() as u32)
-                    .filter(|&i| d.world.is_pinned(i))
-                    .filter_map(|i| d.locate(i).map(|(pi, v)| (d.pieces[pi].piece, v)))
-            })
-            .filter(|(piece, _)| keep.contains_key(piece))
-            .collect();
-        let mut next = drape::build(&job.pattern, work.settings, job.body, &keep);
-        for (piece, vertex) in pins {
-            if let Some(dp) = next.pieces.iter().find(|p| p.piece == piece) {
-                let patch = next.world.patches()[dp.patch];
-                if vertex < patch.particle_count {
-                    next.world.set_pinned(patch.first_particle + vertex, true);
-                }
-            }
-        }
+        let next = drape::build(&job.pattern, work.settings, job.body, &keep);
         if let Some((_, error)) = next.skipped.first() {
             message = Some(format!(
                 "{} piece(s) could not be meshed for simulation: {error}",
@@ -241,17 +218,8 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
         .expect("first simulation job builds the drape");
     d.world.settings = work.settings;
     d.world.set_drag(work.drag);
-    for edit in work.pins {
-        match edit {
-            PinEdit::Toggle(i) => d.world.set_pinned(i, !d.world.is_pinned(i)),
-            PinEdit::Clear => {
-                for i in 0..d.world.particle_count() as u32 {
-                    if d.world.is_pinned(i) {
-                        d.world.set_pinned(i, false);
-                    }
-                }
-            }
-        }
+    if let Some(pins) = work.pins {
+        d.bind_pins(&pins);
     }
     for _ in 0..work.steps {
         if d.world.step(SIM_STEP as f32).rolled_back {
@@ -337,7 +305,6 @@ impl Garment {
         self.dirty = true;
         self.grab = None;
         self.drag = None;
-        self.pins.clear();
     }
 
     /// Throw away the drape and start again from the arrangement.
@@ -414,7 +381,10 @@ impl Garment {
         self.was_running = self.running;
         let steps = (self.accumulated / SIM_STEP) as usize;
 
-        if !self.in_flight && (self.dirty || steps > 0 || !self.pins.is_empty()) {
+        let pins = &pattern.scene().pins;
+        if !self.in_flight && (self.dirty || steps > 0 || self.submitted_pins != *pins) {
+            let changed = !self.dirty && self.submitted_pins != *pins;
+            self.submitted_pins.clone_from(pins);
             let rebuild = self.dirty.then(|| Rebuild {
                 pattern: pattern.clone(),
                 body: self.body.clone(),
@@ -426,10 +396,10 @@ impl Garment {
             let work = Work {
                 revision: self.revision,
                 rebuild,
-                settings: self.settings,
+                settings: drape::settings(pattern),
                 steps,
                 drag: self.drag,
-                pins: std::mem::take(&mut self.pins),
+                pins: changed.then(|| pins.clone()),
             };
             if self.worker.jobs.send(work).is_ok() {
                 self.in_flight = true;
@@ -671,21 +641,42 @@ impl Garment {
                 }
                 self.grab.is_some()
             }
-            Tool3d::Pin => {
-                if response.clicked()
-                    && let Some(pos) = response.interact_pointer_pos()
-                    && let Some((i, _)) = self.pick(camera, rect, pos)
-                {
-                    self.pins.push(PinEdit::Toggle(i));
-                    return true;
-                }
-                false
-            }
+            Tool3d::Pin => false,
         }
     }
 
-    pub fn clear_pins(&mut self) {
-        self.pins.push(PinEdit::Clear);
+    /// Toggle the pin bound to the clicked particle, using the displayed frame
+    /// for both its rest coordinates and its world target.
+    pub fn pin_edit(
+        &self,
+        pattern: &Pattern,
+        camera: &OrbitCamera,
+        rect: egui::Rect,
+        pos: egui::Pos2,
+    ) -> Option<oxy_doc::PatternCommand> {
+        let (i, _) = self.pick(camera, rect, pos)?;
+        let frame = self.frame.as_ref()?;
+        let mut offset = i as usize;
+        for (&piece, mesh) in frame.pieces.iter().zip(&self.export) {
+            if let Some(local) = mesh.uvs.get(offset) {
+                let mut pins = pattern.scene().pins.clone();
+                pins.retain(|p| {
+                    p.piece != piece
+                        || drape::nearest(p.local, mesh.uvs.iter().map(|q| q.as_dvec2()))
+                            != Some(offset)
+                });
+                if pins.len() == pattern.scene().pins.len() {
+                    pins.push(Pin {
+                        piece,
+                        local: local.as_dvec2(),
+                        target: frame.positions[i as usize],
+                    });
+                }
+                return Some(oxy_doc::PatternCommand::SetPins(pins));
+            }
+            offset -= mesh.uvs.len();
+        }
+        None
     }
 
     /// Pins and the grabbed particle, drawn over the 3D view.
@@ -748,7 +739,7 @@ mod tests {
             settings: SimSettings::default(),
             steps,
             drag: None,
-            pins: Vec::new(),
+            pins: None,
         };
 
         let shirt_frame = simulate(&mut drape, rebuild(&shirt, garment.revision, 1));

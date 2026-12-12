@@ -78,6 +78,7 @@ struct Gpu {
 }
 
 struct LoadedModel {
+    avatar: Option<std::sync::Arc<oxy_pattern::Avatar>>,
     name: String,
     handle: MeshHandle,
     vertices: usize,
@@ -177,7 +178,7 @@ impl OxyApp {
             if path.extension().and_then(|e| e.to_str()) == Some(oxy_doc::project::EXTENSION) {
                 app.open_project(&path);
             } else {
-                app.load_mesh(rs, &path);
+                app.load_mesh(&path);
             }
         }
         Ok(app)
@@ -259,6 +260,7 @@ impl OxyApp {
         }
         let handle = self.gpu.viewport.add_mesh(&rs.device, mesh, AVATAR_COLOR);
         self.model = Some(LoadedModel {
+            avatar: self.doc.pattern().scene().avatar.clone(),
             name,
             handle,
             vertices: mesh.vertex_count(),
@@ -268,7 +270,34 @@ impl OxyApp {
         self.camera3d.frame(self.gpu.viewport.bounds());
     }
 
-    fn load_mesh(&mut self, rs: &egui_wgpu::RenderState, path: &Path) {
+    fn sync_avatar(&mut self, rs: &egui_wgpu::RenderState) {
+        let avatar = &self.doc.pattern().scene().avatar;
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|m| match (&m.avatar, avatar) {
+                (None, None) => true,
+                (Some(old), Some(new)) => std::sync::Arc::ptr_eq(old, new),
+                _ => false,
+            })
+        {
+            return;
+        }
+        if let Some(a) = avatar {
+            match TriMesh::from_positions(a.positions.clone(), a.triangles.clone()) {
+                Ok(mesh) => self.set_model(rs, a.name.clone(), &mesh),
+                Err(err) => self.status = format!("Invalid avatar: {err}"),
+            }
+        } else {
+            self.set_model(
+                rs,
+                "Placeholder figure".into(),
+                &primitives::placeholder_figure(),
+            );
+        }
+    }
+
+    fn load_mesh(&mut self, path: &Path) {
         match oxy_io::import_avatar(path) {
             Ok((mesh, scaled)) => {
                 if scaled {
@@ -279,7 +308,13 @@ impl OxyApp {
                     |n| n.to_string_lossy().into_owned(),
                 );
                 self.status = format!("Loaded avatar {name}");
-                self.set_model(rs, name, &mesh);
+                self.run(PatternCommand::SetAvatar(Some(std::sync::Arc::new(
+                    oxy_pattern::Avatar {
+                        name,
+                        positions: mesh.positions,
+                        triangles: mesh.triangles,
+                    },
+                ))));
             }
             Err(e) => {
                 tracing::error!("failed to import {}: {e}", path.display());
@@ -288,13 +323,13 @@ impl OxyApp {
         }
     }
 
-    fn open_dialog(&mut self, rs: &egui_wgpu::RenderState) {
+    fn open_dialog(&mut self) {
         let picked = rfd::FileDialog::new()
             .set_title("Import avatar mesh")
             .add_filter("Meshes (OBJ, glTF)", oxy_io::MESH_EXTENSIONS)
             .pick_file();
         if let Some(path) = picked {
-            self.load_mesh(rs, &path);
+            self.load_mesh(&path);
         }
     }
 
@@ -394,7 +429,7 @@ impl OxyApp {
 
     // ------------------------------------------------------------------ bars
 
-    fn top_bar(&mut self, root: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+    fn top_bar(&mut self, root: &mut egui::Ui) {
         egui::Panel::top("menu")
             .show_separator_line(false)
             .frame(theme::bar_frame(BAR))
@@ -412,7 +447,7 @@ impl OxyApp {
                         resp.on_hover_text("Unsaved changes");
                     }
                     ui.separator();
-                    egui::MenuBar::new().ui(ui, |ui| self.menus(ui, rs));
+                    egui::MenuBar::new().ui(ui, |ui| self.menus(ui));
                 });
                 theme::hairline(ui);
             });
@@ -649,7 +684,7 @@ impl OxyApp {
             });
     }
 
-    fn menus(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+    fn menus(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("File", |ui| {
             if ui
                 .add(egui::Button::new("New project").shortcut_text(ui.ctx().format_shortcut(&NEW)))
@@ -687,7 +722,7 @@ impl OxyApp {
             ui.separator();
             if ui.button("Import avatar mesh…").clicked() {
                 ui.close();
-                self.open_dialog(rs);
+                self.open_dialog();
             }
             if ui
                 .add_enabled(
@@ -702,11 +737,7 @@ impl OxyApp {
             }
             if ui.button("Use placeholder avatar").clicked() {
                 ui.close();
-                self.set_model(
-                    rs,
-                    "Placeholder figure".into(),
-                    &primitives::placeholder_figure(),
-                );
+                self.run(PatternCommand::SetAvatar(None));
                 self.status = "Placeholder avatar restored".into();
             }
             ui.separator();
@@ -865,7 +896,7 @@ impl OxyApp {
             }
             if ui.button("Clear pins").clicked() {
                 ui.close();
-                self.garment.clear_pins();
+                self.run(PatternCommand::SetPins(Vec::new()));
             }
         });
         ui.menu_button("Help", |ui| {
@@ -994,6 +1025,15 @@ impl OxyApp {
                 self.status = err.to_string();
                 true
             });
+        if self.garment.tool == Tool3d::Pin
+            && response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+            && let Some(cmd) = self
+                .garment
+                .pin_edit(self.doc.pattern(), &self.camera3d, rect, pos)
+        {
+            self.run(cmd);
+        }
         if !placing
             && response.clicked()
             && self.garment.can_select()
@@ -1218,6 +1258,9 @@ impl OxyApp {
         for event in self.doc.drain_events() {
             match event {
                 DocEvent::PatternChanged(changes) => {
+                    if changes.pieces.is_empty() && !changes.seams_changed {
+                        continue;
+                    }
                     self.mesh_preview.invalidate(&changes.pieces);
                     // Seams change mesh sampling on both sides: re-mesh them.
                     if changes.seams_changed {
@@ -1351,7 +1394,7 @@ impl eframe::App for OxyApp {
             if path.extension().and_then(|e| e.to_str()) == Some(oxy_doc::project::EXTENSION) {
                 self.request(PendingAction::Open(Some(path.clone())));
             } else {
-                self.load_mesh(&rs, path);
+                self.load_mesh(path);
             }
         }
         self.project_ui(&ui.ctx().clone());
@@ -1383,7 +1426,8 @@ impl eframe::App for OxyApp {
                 self.garment.toggle_isolation(&self.doc.selection.pieces());
             }
         }
-        self.top_bar(ui, &rs);
+        self.top_bar(ui);
+        self.sync_avatar(&rs);
         self.workspace_bar(ui);
         if self.garment.running && matches!(self.garment.tool, Tool3d::Move | Tool3d::Rotate) {
             self.garment.tool = Tool3d::Grab;

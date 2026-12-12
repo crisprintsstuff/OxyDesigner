@@ -41,7 +41,53 @@ pub struct Drape {
     pub boundaries: std::sync::Arc<BoundaryMap>,
 }
 
+/// Editor settings shared by interactive and headless simulation.
+pub fn settings(pattern: &Pattern) -> SimSettings {
+    let s = pattern.scene().simulation;
+    SimSettings {
+        gravity: if s.gravity {
+            SimSettings::default().gravity
+        } else {
+            Vec3::ZERO
+        },
+        floor: s.floor,
+        self_collision: s.self_collision,
+        substeps: s.substeps,
+        sewing_speed: s.sewing_speed,
+        damping: s.damping,
+        ..Default::default()
+    }
+}
+
+/// Resolve a piece-local rest point to the closest mesh sample.
+pub fn nearest(local: DVec2, points: impl Iterator<Item = DVec2>) -> Option<usize> {
+    points
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            a.distance_squared(local)
+                .total_cmp(&b.distance_squared(local))
+        })
+        .map(|(i, _)| i)
+}
+
 impl Drape {
+    /// Rebind authored pins to this mesh. Excluded pieces keep dormant pins.
+    pub fn bind_pins(&mut self, pins: &[oxy_pattern::Pin]) {
+        for i in 0..self.world.particle_count() as u32 {
+            if self.world.is_pinned(i) {
+                self.world.set_pinned(i, false);
+            }
+        }
+        for pin in pins {
+            if let Some(piece) = self.pieces.iter().find(|p| p.piece == pin.piece)
+                && let Some(i) = nearest(pin.local, piece.mesh.positions.iter().copied())
+            {
+                let first = self.world.patches()[piece.patch].first_particle;
+                self.world.pin_at(first + i as u32, pin.target);
+            }
+        }
+    }
+
     /// Current 3D positions of a piece (piece-mesh vertex order).
     pub fn piece_positions(&self, index: usize) -> &[Vec3] {
         let r = self.world.patches()[self.pieces[index].patch];
@@ -223,7 +269,7 @@ pub fn build(
         }
     }
 
-    Drape {
+    let mut drape = Drape {
         world,
         pieces,
         skipped,
@@ -234,7 +280,9 @@ pub fn build(
                 .map(|(edge, points)| (edge, points.into_iter().map(|(u, i, _)| (u, i)).collect()))
                 .collect(),
         ),
-    }
+    };
+    drape.bind_pins(&pattern.scene().pins);
+    drape
 }
 
 /// Mesh particles along a seam side, parameterised by rest arc length
