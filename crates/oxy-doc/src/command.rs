@@ -54,6 +54,8 @@ pub enum PatternCommand {
     SetGrainAngle(PieceId, f64),
     SetParticleDistance(PieceId, f64),
     SetArrangement(PieceId, Arrangement),
+    /// One completed placement gesture, including all affected panels.
+    SetArrangements(Vec<(PieceId, Arrangement)>),
     /// Assign a fabric preset to pieces.
     SetFabric(Vec<PieceId>, String),
     SetLayer(PieceId, u8),
@@ -88,6 +90,7 @@ impl Command for PatternCommand {
             SplitEdge(..) => "Add point",
             SetGrainAngle(..) => "Set grainline",
             SetParticleDistance(..) => "Set particle distance",
+            SetArrangements(..) => "Place panels",
             SetArrangement(..) => "Arrange piece",
             SetFabric(..) => "Assign fabric",
             SetLayer(..) => "Set layer",
@@ -139,6 +142,9 @@ impl Command for PatternCommand {
             SplitEdge(e, u) => ops::split_edge(rec, *e, *u).map(drop),
             SetGrainAngle(p, a) => ops::set_grain_angle(rec, *p, *a),
             SetParticleDistance(p, d) => ops::set_particle_distance(rec, *p, *d),
+            SetArrangements(list) => list
+                .iter()
+                .try_for_each(|&(id, a)| ops::set_arrangement(rec, id, a)),
             SetArrangement(p, a) => ops::set_arrangement(rec, *p, *a),
             SetFabric(ps, f) => ps.iter().try_for_each(|&p| ops::set_fabric(rec, p, f)),
             SetLayer(p, l) => ops::set_layer(rec, *p, *l),

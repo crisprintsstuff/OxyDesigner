@@ -572,13 +572,15 @@ impl OxyApp {
                         "The avatar's right side (−X)",
                     ),
                 ] {
-                    let on = (wrap_angle(a.angle) - angle).abs() < 1e-3
-                        || (label == "Back" && (wrap_angle(a.angle) + angle).abs() < 1e-3);
+                    let on = a.orientation == oxy_math::glam::DQuat::IDENTITY
+                        && ((wrap_angle(a.angle) - angle).abs() < 1e-3
+                            || (label == "Back" && (wrap_angle(a.angle) + angle).abs() < 1e-3));
                     if theme::chip(ui, label, on, true)
                         .on_hover_text(tip)
                         .clicked()
                     {
                         a.angle = angle;
+                        a.orientation = Default::default();
                     }
                 }
                 if theme::chip(ui, "Wrap", a.wrap, true)
@@ -589,7 +591,8 @@ impl OxyApp {
                 }
                 for (label, side) in [("Left arm", 1.0), ("Right arm", -1.0)] {
                     let preset = oxy_doc::sample::placeholder_arm(side, 0.12);
-                    let on = (a.tilt - preset.tilt).abs() < 1e-6
+                    let on = a.orientation == preset.orientation
+                        && (a.tilt - preset.tilt).abs() < 1e-6
                         && (a.axis - preset.axis).length() < 1e-6;
                     if theme::chip(ui, label, on, true)
                         .on_hover_text(
@@ -629,7 +632,11 @@ impl OxyApp {
                         ("Shift", &mut a.offset, -0.8..=0.8),
                     ] {
                         ui.label(RichText::new(label).color(TEXT_DIM));
-                        let r = ui.add(egui::Slider::new(value, range).suffix(" m"));
+                        let r = ui.add(
+                            egui::Slider::new(value, range)
+                                .clamping(egui::SliderClamping::Edits)
+                                .suffix(" m"),
+                        );
                         ended |= r.drag_stopped();
                         ui.end_row();
                     }

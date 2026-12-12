@@ -92,6 +92,13 @@ Isolation captures piece IDs until restored. It filters 3D rendering,
 picking and pin markers without changing the document or solver. The saved
 `hidden` flag still means simulation exclusion and is labelled Exclude.
 
+While paused, Move and Rotate project world axes at the centre of the
+visible selection bounds. A drag uses the original arrangements throughout.
+The preview maps the rest mesh through the same placement function as the
+drape builder. Escape or focus loss discards the preview. Release submits
+one `SetArrangements` command. The document stores the resulting origins and
+orientations, so reopening does not depend on the camera or selection.
+
 **Further tools**
 
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,

@@ -19,19 +19,22 @@ project.oxy
 └── thumbnail.png
 ```
 
-**Implemented today (format 1.2):** `manifest.json` and `pattern.json` only.
+**Implemented today (format 1.3):** `manifest.json` and `pattern.json` only.
 The other entries arrive with the phases that need them. Format 1.1 added two
 optional fields to each piece: `arrangement` (its initial 3D placement:
 `angle`, `height`, `radius`, `offset`, `axis`, `wrap`) and `fabric` (a preset
 id). Format 1.2 added the arrangement's `tilt` (radians about +Z, written
-only when non-zero). Files from 1.0 and 1.1 lack these and open with the
-defaults.
+only when non-zero). Format 1.3 adds optional `orientation`, a unit
+quaternion `[x, y, z, w]` applied after wrapping and tilt around the
+arrangement origin `[axis.x, height, axis.y]` in metres. The identity
+rotation is omitted and is the default for older files. Earlier readers
+ignore this rotation and discard it on save.
 
 ```json
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 1 },
+  "format_version": { "major": 1, "minor": 3 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json"]

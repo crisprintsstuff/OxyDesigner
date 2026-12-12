@@ -34,7 +34,7 @@ feature before implementation. Start with the following focused PRs in order.
    opacity. Keep temporary visibility out of the drape builder. Preserve old
    hidden-piece exclusion on load and distinguish freeze from exclusion.
    Assert that isolation leaves simulation topology and pins unchanged.
-4. [ ] **Placement (P2.7, P3.4).** Add paused translation and rotation
+4. [x] **Placement (P2.7, P3.4).** Add paused translation and rotation
    handles for one or more pieces. Store arrangement through document
    commands. Coalesce each drag into one undo step. Test cancel, undo,
    redo and save/reload separately from live cloth dragging.
@@ -382,7 +382,8 @@ Conventions for every WP:
 - [x] Particle picking (CPU ray test), drag while simulating, pin by click,
       freeze, exclude, isolate in 3D, reset to arrangement;
       [ ] ID-buffer picking, box pin
-- [ ] Undo integration for pins & 3D placement handles
+- [x] Undo integration for 3D placement handles
+- [ ] Undo integration for pins
 - **AC:** drag is stable (no explosion) at 10× gravity pull.
 
 ### P3.5 Fabric panel (2 ew)

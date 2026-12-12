@@ -51,6 +51,7 @@ pub fn placeholder_arm(side: f64, down: f64) -> Arrangement {
         axis: DVec2::new(side * (ARM_SHOULDER[0] + down * s), 0.0),
         wrap: true,
         tilt: side * tilt,
+        orientation: Default::default(),
     }
 }
 

@@ -21,6 +21,8 @@ use oxy_sim::{SimSettings, StepStats};
 
 use crate::theme;
 
+mod placement;
+
 const SIM_STEP: f64 = 1.0 / 60.0;
 const MAX_STEPS: usize = 4;
 
@@ -32,6 +34,10 @@ pub enum Tool3d {
     Grab,
     /// Click cloth to pin or unpin a particle.
     Pin,
+    /// Translate the visible selection along a world axis while paused.
+    Move,
+    /// Rotate the visible selection about a shared pivot while paused.
+    Rotate,
 }
 
 impl Tool3d {
@@ -39,12 +45,16 @@ impl Tool3d {
         match self {
             Self::Grab => "Grab",
             Self::Pin => "Pin",
+            Self::Move => "Move",
+            Self::Rotate => "Rotate",
         }
     }
 }
 
 #[derive(Debug)]
 pub struct Garment {
+    placement: Option<placement::Drag>,
+    previewed: bool,
     frame: Option<DrapeFrame>,
     export: Vec<ExportPiece>,
     worker: Worker,
@@ -79,6 +89,8 @@ impl Default for Garment {
     fn default() -> Self {
         Self {
             frame: None,
+            placement: None,
+            previewed: false,
             export: Vec::new(),
             worker: Worker::start(),
             in_flight: false,
@@ -317,6 +329,7 @@ impl Garment {
     }
 
     fn invalidate(&mut self) {
+        self.placement = None;
         self.revision += 1;
         self.dirty = true;
         self.grab = None;
@@ -560,7 +573,7 @@ impl Garment {
 
     /// A stale frame or an active pin tool must not even clear the selection.
     pub fn can_select(&self) -> bool {
-        self.visible && self.tool == Tool3d::Grab && self.frame_revision == Some(self.revision)
+        self.visible && self.tool != Tool3d::Pin && self.frame_revision == Some(self.revision)
     }
 
     pub fn panel_at(
@@ -635,6 +648,7 @@ impl Garment {
     ) -> bool {
         let primary = response.dragged_by(egui::PointerButton::Primary);
         match self.tool {
+            Tool3d::Move | Tool3d::Rotate => false,
             Tool3d::Grab => {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && self.running
@@ -676,6 +690,9 @@ impl Garment {
         let Some(frame) = &self.frame else {
             return;
         };
+        if self.placement.is_some() {
+            return;
+        }
         let vp = camera.view_projection(rect.width() / rect.height().max(1.0));
         let x = &frame.positions;
         for &i in &frame.pinned {

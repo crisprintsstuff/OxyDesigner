@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 /// Value of `manifest.format`; identifies an OxyDesigner project.
 pub const FORMAT_NAME: &str = "oxydesigner-project";
 /// Current format version written by this build.
-pub const FORMAT_VERSION: FormatVersion = FormatVersion { major: 1, minor: 2 };
+pub const FORMAT_VERSION: FormatVersion = FormatVersion { major: 1, minor: 3 };
 /// File extension, without the dot.
 pub const EXTENSION: &str = "oxy";
 

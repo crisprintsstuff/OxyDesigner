@@ -75,6 +75,14 @@ also works from the piece list or the 2D Select tool. Shift-click or
 Ctrl-click (Command-click on macOS) toggles a piece. Click empty space
 to clear. **Pin** clicks only change pins. Leaving Simulate restores Grab.
 
+**Place panels** — Pause in **Simulate**, select one or more panels and
+choose **Move** or **Rotate**. Drag a handle along a world axis or around
+the shared centre (red X, green Y, blue Z). Orbit to reveal an edge-on
+ring. Only visible selected panels move. Press Escape to cancel or release
+to commit one undo step. Placement restarts those panels from their arranged
+shape and clears their pins. Undo restores placement, not the settled cloth.
+Starting playback switches either tool to Grab.
+
 **Inspect a panel** — Select a sleeve, press `I` to isolate it in 3D and
 `Shift+F` to frame the selection in the visible panes. Press `I` again to
 restore all panels. Isolation keeps the full simulation and export intact.

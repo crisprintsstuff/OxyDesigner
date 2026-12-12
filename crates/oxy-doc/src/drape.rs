@@ -100,17 +100,22 @@ pub fn arranged_positions(pattern: &Pattern, piece: PieceId, mesh: &PieceMesh) -
     let Some(p) = pattern.piece(piece) else {
         return Vec::new();
     };
+    place_points(p.transform, p.arrangement, mesh.positions.iter().copied())
+}
+
+/// Place local rest points (metres) for both the worker and paused drag preview.
+pub fn place_points(
+    transform: oxy_math::Transform2,
+    arrangement: oxy_pattern::Arrangement,
+    points: impl Iterator<Item = oxy_math::DVec2>,
+) -> Vec<Vec3> {
     // Canvas orientation (rotation + mirror) carries over; translation does not.
-    let oriented: Vec<DVec2> = mesh
-        .positions
-        .iter()
-        .map(|q| p.transform.apply_vector(*q))
-        .collect();
+    let oriented: Vec<DVec2> = points.map(|q| transform.apply_vector(q)).collect();
     let centre = Aabb2::from_points(oriented.iter().copied()).center();
     oriented
         .into_iter()
         .map(|q| {
-            let [x, y, z] = p.arrangement.place(q - centre);
+            let [x, y, z] = arrangement.place(q - centre);
             Vec3::new(x as f32, y as f32, z as f32)
         })
         .collect()

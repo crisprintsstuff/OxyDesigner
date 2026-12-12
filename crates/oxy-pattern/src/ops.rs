@@ -440,12 +440,14 @@ pub fn set_arrangement(
     arrangement: Arrangement,
 ) -> Result<(), EditError> {
     let a = arrangement;
-    let finite = [a.angle, a.height, a.radius, a.offset, a.axis.x, a.axis.y]
-        .iter()
-        .all(|v| v.is_finite());
-    if !finite || a.radius < 0.0 {
+    let finite = [
+        a.angle, a.height, a.radius, a.offset, a.axis.x, a.axis.y, a.tilt,
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    if !finite || a.radius < 0.0 || !a.orientation.is_normalized() {
         return Err(EditError::InvalidParameter(format!(
-            "arrangement {a:?} needs finite values and a radius ≥ 0"
+            "arrangement {a:?} needs finite values, a radius ≥ 0 and a unit orientation"
         )));
     }
     rec.piece_mut(piece)
