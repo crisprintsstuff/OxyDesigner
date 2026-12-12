@@ -19,7 +19,7 @@ scope and include completed work. Re-estimate remaining tasks per issue.
 Open or reference a [spec issue](../CONTRIBUTING.md#ground-rules) for each
 feature before implementation. Start with the following focused PRs in order.
 
-1. [ ] **Baseline (P2.8, P3.1).** Use the starter shirt to record sleeve
+1. [x] **[Baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline) (P2.8, P3.1).** Use the starter shirt to record sleeve
    edits, pin loss, reload behaviour, particle and seam counts, step time
    and frame time. Capture reproducible inputs and separate expected fixes
    from invariants. Keep existing headless drape tests passing.

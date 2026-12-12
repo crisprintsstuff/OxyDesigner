@@ -7,6 +7,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 
 ## [Unreleased]
 
+### Added
+- Starter-shirt regression test for sleeve edits and project reloads, plus
+  an optional offscreen 3D timing test for Phase 1.
+
 ### Changed
 - Reorganized the roadmap and implementation plan into six phases, starting
   with interactive 3D editing and tracking apparel and digital garment
