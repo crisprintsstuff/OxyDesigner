@@ -1,192 +1,137 @@
-# OxyDesigner Roadmap
+# OxyDesigner roadmap
 
-This roadmap splits the project into eight phases. Each phase ends at a
-milestone with exit criteria you can demo. The detailed task breakdown lives in
-[`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+*Last updated 2026-12-11 · v0.0.1 pre-alpha*
+
+Our goal is **functional feature parity with both CLO and Marvelous Designer**.
+A pattern maker should be able to produce a graded, sewable pattern. A character
+artist should be able to deliver the same design as a textured, animated garment.
+Both outcomes matter. Success in one cannot stand in for the other.
+
+Use the public [CLO](https://support.clo3d.com/hc/en-us/categories/115000064648-Manual)
+and [Marvelous Designer](https://support.marvelousdesigner.com/hc/en-us/categories/51985515993625-Manual)
+manuals to identify user tasks. Specify behaviour independently under our
+[clean-room policy](CLEAN_ROOM_POLICY.md). Keep Oxy controls, original assets
+and open exchange formats. Proprietary formats and vendor-specific services
+are outside scope.
 
 ## Current status
 
-*Last updated: 2026-12-10 (v0.0.1).*
+The editor already has a resizable 3D and 2D split, camera navigation, cloth
+grabbing and pinning, static avatar import, manual placement and a placeholder
+body. The 2D editor supports curves, snapping, numeric drafting, undo, meshing
+and whole-edge sewing including many-to-many seams. Partial-edge sewing and
+3D sewing are open.
 
-- **Phase 0:** done except docking, preferences and the `tracy` feature.
-- **Phase 1:** model, commands, project I/O, drafting tools, snapping and
-  meshing are in; advanced drafting (P1.5) and pattern export (P1.7/P1.8)
-  are open.
-- **Phase 2 (started):** an XPBD solver with anisotropic membrane, dihedral
-  bending, progressive sewing, pins, drag and body/floor contacts with
-  friction, vertex–face self-collision, fabric presets, cylinder/plane
-  arrangement, and `oxy-cli drape` for headless runs. Missing: edge–edge
-  self-contacts and layer ordering, CCD, SDFs, parallel solving, scene
-  files, state remapping.
-- **Phase 3 (started):** the app sews (2D sew tool, including N:M seams),
-  arranges (around the body or a tilted limb), simulates and lets you grab
-  and pin cloth; fabrics can be assigned. Drape rebuilds and fixed-timestep
-  simulation run on a background worker. The starter T-shirt (sleeves set
-  into armholes) drapes on the placeholder. Missing: 3D sewing, free (N:M)
-  sewing tool, anchors on the avatar, and bundled project avatars.
-- The editor shares the Oxy family design language with OxyCharacter
-  (ADR-0007).
-- **Phase 4 (started):** the draped garment exports as glTF (`.glb`,
-  validated in CI) or OBJ + MTL.
-- Release packaging for Linux, Windows and macOS is in place (ADR-0008) and
-  passed a manual dry run on all three platforms.
+A background XPBD solver handles directional stretch, bending, progressive
+sewing, body contact and vertex–face self-contact. Eight fabric presets,
+headless metrics, GLB and OBJ/MTL export and desktop packaging are in place.
+Changed panels restart from placement. Hiding a panel excludes it from
+simulation. Project format 1.2 saves the pattern, placement and preset IDs,
+but omits the imported body, pins, solver settings and settled drape.
 
-## Planning assumptions
+## Delivery sequence
 
-- **Team:** 2–4 experienced Rust engineers. At least one has a graphics/physics
-  background. One part-time UX/design contributor.
-- **Estimates** are in *engineer-weeks (ew)* and calendar months for a team of
-  three. Halve the calendar time for 6 people. Double it for 1.
-- **Principle:** the headless core (`oxy-pattern`, `oxy-mesh`, `oxy-sim`) is
-  always usable without the GUI. Every GUI feature is a thin layer over a tested
-  core API.
-- **Vertical slices over horizontal layers.** By the end of Phase 3 the app can
-  drape a real garment end to end, even if crudely.
+The [implementation plan](IMPLEMENTATION_PLAN.md) maps these six phases to
+existing engineering packages. Older phase numbers in design notes refer to
+the original package groups P0–P7. Milestones describe demonstrations and
+do not assign dates, tags or release versions.
 
-## Timeline at a glance
+### Phase 1 — Interactive 3D workspace
 
-```
-Month:     1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18
-Phase 0  ███
-Phase 1      ██████████
-Phase 2      ██████████████
-Phase 3                  ██████████
-Phase 4                          ██████████
-Phase 5                                  ██████████████
-Phase 6                                          ██████████████
-Phase 7                                                      ████████████████
-Milestones: M0(1)  M1(4)  M2(5)  M3 Alpha(7)  M4(9)  M5 Beta(12)  M6(14)  M7 1.0(18)
-```
+Select panels and seams across the 3D view, pattern canvas, object list and
+inspector. Add placement handles, orthographic views, frame selection,
+single-pane layouts, face orientation, wireframe, avatar transparency and
+seam direction overlays. Separate temporary isolation from freeze and
+simulation exclusion. Start recording performance and fitting baselines here.
 
-Phases 1 and 2 run in parallel: they share no code beyond `oxy-math`.
+**M1** Select the left sleeve on the body, isolate it, inspect its armhole
+in both views, move it while paused and undo. Restore the split without
+losing camera state. Isolation must leave particle and seam counts unchanged.
 
----
+### Phase 2 — Resume a fitting
 
-## Phase 0 — Foundations (≈1 month, 8 ew)
+Keep authored attachments stable across remeshing. Transfer the drape and
+velocity of edited panels. Persist the body, constraints and settings with
+an optional validated snapshot. Support missing assets, recovery and older files.
 
-**Goal:** a workspace that builds, tests and draws a lit, orbitable 3D viewport
-next to a 2D canvas.
+**M2** Pin a cuff, widen the sleeve by 20 mm, change particle spacing, undo
+and redo, save, quit and reopen. The pin stays on the cuff, the torso stays
+draped and the same body returns. Reject a stale snapshot without losing edits.
 
-- Cargo workspace, crate skeletons, CI (fmt, clippy, test, deny, on Linux/Win/macOS)
-- `oxy-math` primitives, `oxy-render` bootstrap with `wgpu`, `oxy-app` window
-  (winit + egui) with docked 2D and 3D panes
-- Camera controls, grid, OBJ/glTF mesh display
-- ADRs 0001–0006 accepted, licence chosen, clean-room policy signed by contributors
+### Phase 3 — Draft, sew and arrange (alpha)
 
-**M0 exit criteria:** `cargo run -p oxy-app` opens a window with a 2D canvas and
-a 3D viewport showing an imported mesh. CI is green on all three OSes.
+Complete linked symmetry, internal lines, darts, cutting, notches and seam
+walking. Edit partial seams and ease in either view. Add measured bodies,
+landmarks and reusable placement anchors. Test OxyCharacter and unrelated
+mesh imports. Start printable output once cutting contours are reliable.
 
-## Phase 1 — 2D Pattern Editor (≈3 months, 30 ew)
+**M3** A new tester drafts and drapes a T-shirt from a blank project in under
+30 minutes, including under three minutes sewing and one minute arranging.
+Repeat the workflow on a mirrored darted bodice with a partial opening.
 
-**Goal:** draft complete garment patterns in 2D.
+### Phase 4 — Reliable fit and fabric behaviour
 
-- Pattern data model: pieces, edges (line/quadratic/cubic/spline), vertices,
-  internal lines, notches, grainline, seam allowance
-- Tools: select/transform, polygon, rectangle, ellipse, add/edit points, curve
-  handles, split/merge edges, internal lines, darts, mirrored/linked pieces
-- Snapping, measurements, dimension display, numeric entry
-- Command-based undo/redo; native project save/load (`.oxy`)
-- Pattern meshing: constrained Delaunay with quality refinement and per-piece
-  particle spacing
-- SVG/PDF export of patterns
+Complete edge–edge and continuous collision handling, layer ordering, editable
+physical fabrics and fit analysis. Validate pressure before showing physical
+units. Track simulation speed and interactive frame time independently.
 
-**M1 exit criteria:** draft a basic T-shirt and trousers block in under 15
-minutes. Save, reload and undo/redo every operation. Pieces mesh into quality
-triangles (min angle ≥ 25°).
+**M4** A controlled 10% extension reads correctly along the loaded axis.
+A tight armhole reveals directional strain. A two-layer cuff settles without
+persistent crossing. Target 30 simulation steps/s at 10,000 particles on an
+eight-core desktop and 60 UI frames/s under load. Publish hardware and results.
 
-## Phase 2 — Cloth Simulation Core (≈4 months, 36 ew, parallel with Phase 1)
+### Phase 5 — Construction through complete garments (beta)
 
-**Goal:** a robust, headless cloth solver.
+Build original examples in order. Each becomes a regression test and a tutorial.
 
-- Particle/triangle cloth representation built from pattern meshes
-- XPBD solver with substepping: anisotropic membrane (warp/weft/shear),
-  dihedral bending with rest angles, pins, attachments
-- Fabric parameter model with physical units and presets
-- Collision: static and kinematic bodies (BVH + SDF), cloth-body friction and
-  thickness, self-collision (spatial hash, vertex-face + edge-edge), CCD fallback
-- Seam constraints with progressive closing ("sewing phase")
-- Deterministic mode, scene files, CLI runner, benchmark harness
+| Garment | M5 demonstration |
+|---|---|
+| Pleated skirt | Resize an elastic waistband and retain the direction of folds and gathers |
+| Zip hoodie | Open the zip halfway, re-drape and keep pockets, ribbing and hood lining attached |
+| Dress shirt | Fasten and undo buttons at the placket and cuffs without distorting the collar |
+| Lined jacket | Reopen with lapels, interfacing, fasteners, piping and topstitch intact and lining inside |
+| Fitted trousers | Fit darts, waistband, fly and pockets, then check dimensions against the pattern |
 
-**M2 exit criteria:** headless scenes pass: hanging sheet, sheet on sphere,
-twisted cylinder (self-collision), a two-panel tube sewn around a cylinder.
-No tunnelling at default settings. 10k-particle garment runs at ≥ 30 sim
-steps/second on an 8-core desktop.
+### Phase 6 — Production delivery
 
-## Phase 3 — Integration: Sew & Drape (≈2 months, 20 ew) → **Alpha**
+Start each track as soon as its dependencies allow. Use one shared garment
+to verify that a pattern change reaches every output.
 
-**Goal:** the core loop works end to end in the app.
+| Track | M6 demonstration |
+|---|---|
+| Apparel | Print an actual-size 100 mm square, sew a sample, verify five graded sizes, exchange DXF and check consumption and the tech pack |
+| Digital garment | Open textured GLB and USD in Blender, verify scale, seam treatment, graphics, UVs and normals, then check baked detail on a lower-resolution mesh |
+| Motion | Record a 30-second walk on a skinned body, reopen the cache and compare sampled frames in a second tool |
 
-- Sewing tools in 2D and 3D (segment sewing, free sewing, N:M), seam display
-- Avatar import (OBJ/glTF), collision mesh generation, placement anchors
-- Arrangement: place pieces on anchors and wrap them around avatar body parts
-- Live sim in the viewport: play/pause/step, drag particles, pin, freeze
-- Live 2D→3D sync: editing a pattern re-meshes and remaps the simulated state
-- Simple fabric UI (presets, colour)
+## Measuring parity
 
-**M3 Alpha exit criteria:** a user builds a T-shirt from scratch, sews it,
-places it on the bundled avatar and drapes it convincingly in under 30 minutes.
-Editing a sleeve in 2D updates the 3D garment without a restart.
+For each reference application, record the public workflow, review date,
+OxyDesigner package, sample, expected result and evidence in the tracking
+issue. Mark each task missing, partial, verified or explicitly out of scope
+with a reason. Revisit gaps at each milestone. The examples above establish
+minimum coverage. Claim parity only after reviewing both inventories and
+verifying every in-scope workflow independently.
 
-## Phase 4 — Materials, Rendering & Export (≈2 months, 20 ew)
+### Initial comparison cases
 
-- PBR fabric materials (base colour, normal, roughness, sheen, opacity), UVs in
-  pattern space with per-piece offset/rotation/scale, graphics/print placement
-- Viewport quality: shadows, SSAO, MSAA, seam/topstitch rendering, thickness
-  rendering
-- Strain/stress/fit-map visualisation
-- Export: OBJ (+MTL), glTF 2.0 (binary), USD (ASCII/crate via usda first),
-  single- or multi-UV, thickened or single-layer meshes
-- Screenshot/turntable output
+These cases link public descriptions of user tasks to tests we can run on
+our own assets. Status reflects OxyDesigner v0.0.1.
 
-**M4 exit criteria:** export a draped garment to glTF and USD that opens
-correctly in Blender with correct UVs and materials.
+| Reference workflow | Status | Evidence needed |
+|---|---|---|
+| [CLO · sewing in 3D](https://support.clo3d.com/hc/en-us/articles/360007863993-3D-Sewing) | Missing | M1 inspect a seam, then M3 create and edit it on the body |
+| [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 leave an opening without splitting the outline |
+| [Marvelous Designer · arrangement](https://support.marvelousdesigner.com/hc/en-us/sections/51986702397337-Arrangement) | Partial | M3 place both sleeves from saved arm anchors |
+| [CLO · fit analysis](https://support.clo3d.com/hc/en-us/articles/360052622933-CLO-Garment-Fit-Maps-Guide) | Missing | M4 compare the displayed result with the measured swatch |
+| [CLO · grading](https://support.clo3d.com/hc/en-us/sections/115003621087-Grading) | Missing | M6 verify the size table against five exported outlines |
+| [Marvelous Designer · retopology](https://support.marvelousdesigner.com/hc/en-us/sections/51986971947033-Retopology) | Missing | M6 compare silhouette and UV landmarks before and after mesh reduction |
 
-## Phase 5 — Advanced Garment Construction (≈3 months, 30 ew) → **Beta**
+### Release readiness
 
-- Layering (inner/outer garments, collision layer order), garment-on-garment
-- Fold lines and fold angles, pleats tool, gathering/shirring, elastic seams
-- Fusible/strengthen, shrinkage (warp/weft), pressure (inflation), pin-tacking
-- Trims: buttons/buttonholes, zippers (slider + tape), rigid trims, elastic
-  bands
-- Topstitching (procedural geometry + normal maps), piping
-- Sizes & grading (graded rules per point), size switching in 3D
-- Trace from 3D (create patterns from avatar/garment surfaces)
-- Adaptive particle distance (fine for final, coarse for draft)
-
-**M5 Beta exit criteria:** a lined jacket with buttons, a zip hoodie and a
-pleated skirt can be built and draped. Grade a garment across 5 sizes.
-
-## Phase 6 — Animation & GPU Solver (≈3 months, 30 ew)
-
-- Avatar skeletal animation (glTF skins), pose library, motion import
-- Simulation recording over animation, cache playback/scrubbing, keyframed
-  pins and wind fields
-- Point-cache export (PC2/MDD), USD time samples, Alembic via optional bridge
-- `oxy-sim-gpu`: wgpu compute XPBD with graph colouring/Jacobi, GPU spatial
-  hash for self-collision, shared buffers with the renderer
-- Avatar collision for animated bodies (moving SDF/BVH refit, CCD)
-
-**M6 exit criteria:** a 30-second walk cycle with a dress records stably.
-The GPU solver is ≥ 5× faster than CPU on a 100k-particle garment and gives
-visually equivalent results.
-
-## Phase 7 — Production Hardening & 1.0 (≈4 months, 40 ew)
-
-- Quad retopology export, UV packing, LOD output
-- Offline path-traced render of stills (optional `oxy-render` path-tracer
-  backend)
-- DXF-AAMA/ASTM pattern import/export, tech-pack PDF export
-- Scripting (`oxy-script`: Python via PyO3 and/or Rhai), plugin API, CLI
-  batch pipelines
-- Avatar measurement editing (parametric avatar from measurements, with an
-  original body model built for the project)
-- Performance pass, crash reporting, autosave/recovery, localisation,
-  accessibility, docs site, sample library, installers and signing
-
-**M7 1.0 exit criteria:** feature table in the README complete. No P0/P1 bugs.
-Documented scripting API. Signed installers for all three OSes.
-
----
+Track release readiness separately. Resolve critical defects, document
+supported workflows and check accessibility and packaging across platforms.
+Follow [Contributing](../CONTRIBUTING.md#cutting-a-release) for release PRs,
+rehearsal, maintainer approval and publication.
 
 ## Post-1.0 directions
 
@@ -200,7 +145,7 @@ Documented scripting API. Signed installers for all three OSes.
 
 | Risk | Impact | Mitigation |
 |------|--------|-----------|
-| Solver instability / tunnelling in self-collision | High | Start with proven, published methods (XPBD + substeps + repulsion + CCD fallback); dedicated regression scenes; invest early in Phase 2 |
+| Solver instability / tunnelling in self-collision | High | Start with proven, published methods (XPBD + substeps + repulsion + CCD fallback); dedicated regression scenes; start baselines in Phase 1 and validate in Phase 4 |
 | Performance below interactive rates | High | Profile from day 1 (`tracy`), data-oriented SoA layouts, rayon, GPU path in Phase 6 |
 | Re-meshing during live edits breaks simulation state | Medium | Barycentric remapping of state from old to new mesh ([SIMULATION.md](SIMULATION.md) §9) |
 | Clean-room contamination | High | Written policy, contributor attestation, original assets only, review checklist |
