@@ -406,6 +406,29 @@ impl ClothWorld {
         &self.patches
     }
 
+    /// Particle velocities in world metres per second.
+    pub fn velocities(&self) -> &[Vec3] {
+        &self.v
+    }
+
+    /// Restore a remeshed patch's velocities (m/s). Fixed particles remain still.
+    pub fn restore_motion(&mut self, patch: usize, velocities: &[Vec3]) {
+        let range = self.patches[patch];
+        assert_eq!(range.particle_count as usize, velocities.len());
+        for (i, &v) in velocities.iter().enumerate() {
+            let j = range.first_particle as usize + i;
+            if self.inv_mass[j] > 0. && v.is_finite() {
+                self.v[j] = v;
+            }
+        }
+    }
+
+    /// Keep elapsed time and the gravity ramp across a live rebuild.
+    pub fn resume_clock(&mut self, previous: &Self) {
+        self.time = previous.time;
+        self.sewn_for = previous.sewn_for;
+    }
+
     pub fn positions(&self) -> &[Vec3] {
         &self.x
     }

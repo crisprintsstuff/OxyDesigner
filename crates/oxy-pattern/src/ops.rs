@@ -257,6 +257,43 @@ pub fn translate_pieces(
     Ok(())
 }
 
+// Carry boundary pins by edge identity and normalised arc length. Interior
+// pins stay in the panel's rest frame. Allow for curved boundary chords.
+fn boundary_pins(pattern: &crate::Pattern, edges: &[EdgeId]) -> Vec<(usize, EdgeId, f64)> {
+    pattern
+        .scene()
+        .pins
+        .iter()
+        .enumerate()
+        .filter_map(|(i, pin)| {
+            edges
+                .iter()
+                .filter_map(|&edge| {
+                    if pattern.edge(edge)?.piece != pin.piece {
+                        return None;
+                    }
+                    let curve = pattern.edge_curve(edge)?;
+                    let (t, d) = curve.nearest(pin.local);
+                    let len = curve.length();
+                    if d > 0.00051 || len <= 1e-9 {
+                        return None;
+                    }
+                    Some((edge, curve.length_to(t) / len, d))
+                })
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|(e, u, _)| (i, e, u))
+        })
+        .collect()
+}
+
+fn follow_edges(rec: &mut Recorder<'_>, pins: Vec<(usize, EdgeId, f64)>) {
+    for (i, edge, u) in pins {
+        if let Some(q) = rec.pattern().point_on_edge(edge, u) {
+            rec.scene_mut().pins[i].local = q;
+        }
+    }
+}
+
 /// Move outline vertices by a canvas-space `delta`. Curve control points
 /// next to a moved vertex move with it, so curves keep their shape locally.
 pub fn move_vertices(
@@ -271,6 +308,13 @@ pub fn move_vertices(
         let t = rec.piece(piece).ok_or_else(|| missing(piece))?.transform;
         local_delta.insert(piece, t.inverse().apply_vector(delta));
     }
+    let edges: Vec<_> = rec
+        .pattern()
+        .edges()
+        .filter(|(_, e)| moved.contains(&e.a) || moved.contains(&e.b))
+        .map(|(id, _)| id)
+        .collect();
+    let pins = boundary_pins(rec.pattern(), &edges);
     for &v in &moved {
         let vx = rec.vertex_mut(v).expect("checked above");
         vx.pos += local_delta[&vx.piece];
@@ -297,6 +341,7 @@ pub fn move_vertices(
             }
         }
     }
+    follow_edges(rec, pins);
     Ok(())
 }
 
@@ -306,7 +351,9 @@ pub fn set_edge_shape(
     edge: EdgeId,
     shape: EdgeShape,
 ) -> Result<(), EditError> {
+    let pins = boundary_pins(rec.pattern(), &[edge]);
     rec.edge_mut(edge).ok_or_else(|| missing(edge))?.shape = shape;
+    follow_edges(rec, pins);
     Ok(())
 }
 

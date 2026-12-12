@@ -398,3 +398,21 @@ fn restored_pin_holds_its_world_target() {
     world.set_pinned(0, false);
     assert_eq!(world.pinned_count(), 0);
 }
+
+#[test]
+fn remeshed_motion_respects_frozen_particles() {
+    let mut world = ClothWorld::new(SimSettings::default());
+    let mut desc = sheet(|p| Vec3::new(p.x, 1.0, p.y), 4);
+    let v = vec![Vec3::X; desc.positions.len()];
+    let live = world.add_patch(&desc);
+    desc.frozen = true;
+    let fixed = world.add_patch(&desc);
+    world.restore_motion(live, &v);
+    world.restore_motion(fixed, &v);
+    assert_eq!(&world.velocities()[..v.len()], v);
+    assert!(
+        world.velocities()[v.len()..]
+            .iter()
+            .all(|&x| x == Vec3::ZERO)
+    );
+}

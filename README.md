@@ -122,6 +122,15 @@ also rotates and flips them. *Edit* has undo/redo
 every two minutes and offered back after a crash. Import meshes with *File → Import avatar mesh…* or by dropping a file
 on the window (dropping a `.oxy` file opens it as a project).
 
+**Edit a draped panel** — Pause the starter shirt, select the left sleeve
+in Pattern and reduce Particle distance. Turn on Sim mesh to see the finer
+triangles. The sleeve keeps its shape and motion when you resume. Pins on
+an edited edge follow it and keep their world targets. If Simulate reports
+unbound pins, undo the edit or choose *Remove unbound pins* and pin again.
+This leaves the other pins in place.
+
+![Draped starter shirt with a finer left sleeve](docs/images/remesh-sleeve.png)
+
 **Save a fitting** — Projects and recovery copies include the imported
 avatar surface, simulation controls and pins. You can move the original
 mesh file. Import it again to replace the embedded copy. Only share the

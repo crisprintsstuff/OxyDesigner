@@ -5,7 +5,8 @@
 //! added to an [`oxy_sim::ClothWorld`]. Seams become particle-to-point links
 //! that pull the arranged pieces together.
 
-use std::collections::BTreeMap;
+use oxy_mesh::remap::BaryMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxy_collision::TriangleBvh;
 use oxy_material::Fabric;
@@ -22,6 +23,8 @@ pub struct DrapePiece {
     pub patch: usize,
     pub mesh: PieceMesh,
     pub fabric: Fabric,
+    placement: (oxy_pattern::Arrangement, f64, bool),
+    spacing: f64,
 }
 
 /// Mesh boundary samples grouped by pattern edge, sorted by normalised
@@ -32,6 +35,8 @@ pub type BoundaryMap = BTreeMap<EdgeId, Vec<(f64, u32)>>;
 #[derive(Debug)]
 pub struct Drape {
     pub world: ClothWorld,
+    /// Pins without a nearby, distinct particle on a visible panel.
+    pub unbound: Vec<oxy_pattern::Pin>,
     pub pieces: Vec<DrapePiece>,
     /// Pieces that could not be meshed, with the reason.
     pub skipped: Vec<(PieceId, String)>,
@@ -78,13 +83,24 @@ impl Drape {
                 self.world.set_pinned(i, false);
             }
         }
-        for pin in pins {
-            if let Some(piece) = self.pieces.iter().find(|p| p.piece == pin.piece)
-                && let Some(i) = nearest(pin.local, piece.mesh.positions.iter().copied())
-            {
-                let first = self.world.patches()[piece.patch].first_particle;
-                self.world.pin_at(first + i as u32, pin.target);
+        self.unbound.clear();
+        for &pin in pins {
+            let Some(piece) = self.pieces.iter().find(|p| p.piece == pin.piece) else {
+                if self.skipped.iter().any(|(id, _)| *id == pin.piece) {
+                    self.unbound.push(pin);
+                }
+                continue;
+            };
+            if let Some(i) = nearest(pin.local, piece.mesh.positions.iter().copied()) {
+                let j = self.world.patches()[piece.patch].first_particle + i as u32;
+                if piece.mesh.positions[i].distance(pin.local) <= 1.5 * piece.spacing
+                    && !self.world.is_pinned(j)
+                {
+                    self.world.pin_at(j, pin.target);
+                    continue;
+                }
             }
+            self.unbound.push(pin);
         }
     }
 
@@ -95,7 +111,14 @@ impl Drape {
         &self.world.positions()[start..start + r.particle_count as usize]
     }
 
-    /// Positions of every piece, to keep their drape across a rebuild.
+    /// Velocities of a piece in mesh order (m/s).
+    pub fn piece_velocities(&self, index: usize) -> &[Vec3] {
+        let r = self.world.patches()[self.pieces[index].patch];
+        let start = r.first_particle as usize;
+        &self.world.velocities()[start..start + r.particle_count as usize]
+    }
+
+    /// Positions of every piece for diagnostics.
     pub fn snapshot(&self) -> BTreeMap<PieceId, Vec<Vec3>> {
         (0..self.pieces.len())
             .map(|i| (self.pieces[i].piece, self.piece_positions(i).to_vec()))
@@ -173,18 +196,46 @@ pub fn place_points(
         .collect()
 }
 
-/// Build the cloth world for `pattern`.
-///
-/// `keep` holds positions from an earlier drape; a piece whose new mesh has
-/// the same vertex count starts from them instead of its arrangement, so
-/// editing one piece does not reset the others.
+/// Build from arrangement or a caller-supplied snapshot of the identical
+/// mesh. Use [`rebuild`] for live edits where vertex order may change.
 pub fn build(
     pattern: &Pattern,
     settings: SimSettings,
     body: Option<TriangleBvh>,
     keep: &BTreeMap<PieceId, Vec<Vec3>>,
 ) -> Drape {
+    assemble(pattern, settings, body, keep, None)
+}
+
+/// Transfer the previous drape by piece ID and local rest coordinates.
+/// Mark both sides of edited seams dirty because seam ends affect sampling.
+pub fn rebuild(
+    pattern: &Pattern,
+    settings: SimSettings,
+    body: Option<TriangleBvh>,
+    old: &Drape,
+    dirty: &BTreeSet<PieceId>,
+) -> Drape {
+    assemble(
+        pattern,
+        settings,
+        body,
+        &BTreeMap::new(),
+        Some((old, dirty)),
+    )
+}
+
+fn assemble(
+    pattern: &Pattern,
+    settings: SimSettings,
+    body: Option<TriangleBvh>,
+    keep: &BTreeMap<PieceId, Vec<Vec3>>,
+    previous: Option<(&Drape, &BTreeSet<PieceId>)>,
+) -> Drape {
     let mut world = ClothWorld::new(settings);
+    if let Some((old, _)) = previous {
+        world.resume_clock(&old.world);
+    }
     world.set_body(body);
     let mut pieces = Vec::new();
     let mut skipped = Vec::new();
@@ -192,17 +243,50 @@ pub fn build(
         if piece.flags.hidden {
             continue;
         }
-        let mesh = match mesh_piece(pattern, id) {
-            Ok(m) => m,
-            Err(e) => {
-                skipped.push((id, e.to_string()));
-                continue;
-            }
+        let placement = (
+            piece.arrangement,
+            piece.transform.rotation,
+            piece.transform.mirrored,
+        );
+        let source = previous.and_then(|(old, dirty)| {
+            old.pieces
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.piece == id && p.placement == placement)
+                .map(|(i, p)| (old, i, &p.mesh, dirty.contains(&id)))
+        });
+        let mesh = match source {
+            Some((_, _, mesh, false)) => mesh.clone(),
+            _ => match mesh_piece(pattern, id) {
+                Ok(m) => m,
+                Err(e) => {
+                    skipped.push((id, e.to_string()));
+                    continue;
+                }
+            },
         };
         let fabric = oxy_material::preset_or_default(&piece.fabric);
-        let positions = match keep.get(&id) {
-            Some(k) if k.len() == mesh.positions.len() => k.clone(),
-            _ => arranged_positions(pattern, id, &mesh),
+        let mut motion = None;
+        let positions = if let Some((old, i, rest, _)) = source {
+            let (x, v) = (old.piece_positions(i), old.piece_velocities(i));
+            if rest.positions == mesh.positions {
+                motion = Some(v.to_vec());
+                x.to_vec()
+            } else if let Some(map) =
+                BaryMap::new(&rest.positions, &rest.triangles, &mesh.positions)
+            {
+                let (mut x, v) = map.transfer(x, v);
+                map.relax(&mesh.positions, &mesh.triangles, &mut x);
+                motion = Some(v);
+                x
+            } else {
+                arranged_positions(pattern, id, &mesh)
+            }
+        } else {
+            keep.get(&id)
+                .filter(|x| x.len() == mesh.positions.len())
+                .cloned()
+                .unwrap_or_else(|| arranged_positions(pattern, id, &mesh))
         };
         let patch = world.add_patch(&PatchDesc {
             rest: mesh.positions.iter().map(|p| p.as_vec2()).collect(),
@@ -212,7 +296,12 @@ pub fn build(
             material: material_params(&fabric),
             frozen: piece.flags.frozen,
         });
+        if let Some(v) = motion {
+            world.restore_motion(patch, &v);
+        }
         pieces.push(DrapePiece {
+            placement,
+            spacing: piece.particle_distance,
             piece: id,
             patch,
             mesh,
@@ -270,6 +359,7 @@ pub fn build(
     }
 
     let mut drape = Drape {
+        unbound: Vec::new(),
         world,
         pieces,
         skipped,
@@ -380,6 +470,82 @@ mod tests {
         );
         assert_eq!(drape.pieces.len(), 1);
         assert_eq!(drape.skipped_seams, 4);
+    }
+
+    #[test]
+    fn draped_sheet_keeps_surface_and_motion_on_spacing_changes() {
+        use crate::{Document, PatternCommand as C};
+        let mut doc = Document::default();
+        let changed = doc
+            .execute(&C::CreateRectangle {
+                name: "sheet".into(),
+                size: DVec2::splat(0.4),
+                transform: Default::default(),
+            })
+            .unwrap();
+        let id = *changed.pieces.first().unwrap();
+        let settings = SimSettings::default();
+        let mut old = build(doc.pattern(), settings, None, &BTreeMap::new());
+        for _ in 0..36 {
+            old.world.step(1. / 60.);
+        }
+        let surface = TriangleBvh::new(old.piece_positions(0), &old.pieces[0].mesh.triangles);
+        doc.execute(&C::SetParticleDistance(id, 0.013)).unwrap();
+        let next = rebuild(doc.pattern(), settings, None, &old, &changed.pieces);
+        assert_ne!(old.world.particle_count(), next.world.particle_count());
+        let error = next
+            .world
+            .positions()
+            .iter()
+            .map(|&p| surface.closest_point(p, 1.).unwrap().distance)
+            .fold(0., f32::max);
+        eprintln!("maximum distance to previous sheet: {} mm", error * 1000.);
+        assert!(error < 0.002);
+        assert_eq!(next.world.time(), old.world.time());
+        assert!(next.world.velocities().iter().any(|v| v.length() > 0.1));
+        doc.undo().unwrap();
+        let undone = rebuild(doc.pattern(), settings, None, &next, &changed.pieces);
+        assert_eq!(undone.world.particle_count(), old.world.particle_count());
+        doc.redo().unwrap();
+        let redone = rebuild(doc.pattern(), settings, None, &undone, &changed.pieces);
+        assert_eq!(redone.world.particle_count(), next.world.particle_count());
+        let mut placement = doc.pattern().piece(id).unwrap().arrangement;
+        placement.height += 0.3;
+        doc.execute(&C::SetArrangement(id, placement)).unwrap();
+        let placed = rebuild(doc.pattern(), settings, None, &redone, &changed.pieces);
+        assert_eq!(
+            placed.piece_positions(0),
+            arranged_positions(doc.pattern(), id, &placed.pieces[0].mesh)
+        );
+        assert!(placed.world.velocities().iter().all(|v| *v == Vec3::ZERO));
+    }
+
+    #[test]
+    fn duplicate_and_distant_pins_do_not_steal_targets() {
+        let doc = sample::tank_top();
+        let mut d = build(
+            doc.pattern(),
+            settings(doc.pattern()),
+            None,
+            &BTreeMap::new(),
+        );
+        let pin = oxy_pattern::Pin {
+            piece: d.pieces[0].piece,
+            local: d.pieces[0].mesh.positions[0],
+            target: Vec3::Y,
+        };
+        let duplicate = oxy_pattern::Pin {
+            target: Vec3::X,
+            ..pin
+        };
+        let lost = oxy_pattern::Pin {
+            local: DVec2::splat(3.),
+            ..pin
+        };
+        d.bind_pins(&[pin, duplicate, lost]);
+        assert_eq!(d.unbound, [duplicate, lost]);
+        assert_eq!(d.world.pinned_count(), 1);
+        assert_eq!(d.world.positions()[0], pin.target);
     }
 
     #[test]

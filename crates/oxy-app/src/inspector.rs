@@ -753,6 +753,24 @@ impl OxyApp {
             if d.sewing {
                 ui.label(RichText::new("Sewing…").size(11.5).color(ACCENT));
             }
+            if !d.unbound.is_empty() && !self.garment.is_rebuilding() {
+                ui.label(
+                    RichText::new(format!(
+                        "Unbound pins · {}. Remove and pin again.",
+                        d.unbound.len()
+                    ))
+                    .color(theme::WARN),
+                );
+                if ui.button("Remove unbound pins").clicked() {
+                    let mut pins = self.doc.pattern().scene().pins.clone();
+                    for lost in &d.unbound {
+                        if let Some(i) = pins.iter().rposition(|p| p == lost) {
+                            pins.remove(i);
+                        }
+                    }
+                    self.run(PatternCommand::SetPins(pins));
+                }
+            }
         }
     }
 }
