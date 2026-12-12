@@ -18,6 +18,7 @@ struct Globals {
 struct ModelUniform {
     model: [[f32; 4]; 4],
     color: [f32; 4],
+    back: [f32; 4],
 }
 
 #[repr(C)]
@@ -50,12 +51,18 @@ struct GpuMesh {
     model: Mat4,
     color: Rgba,
     visible: bool,
+    edges: Option<wgpu::Buffer>,
+    back: Option<Rgba>,
 }
 
 /// The 3D viewport renderer: lit meshes over a ground grid.
 #[derive(Debug)]
 pub struct Viewport3d {
     mesh_pipeline: wgpu::RenderPipeline,
+    wire_pipeline: wgpu::RenderPipeline,
+    depth_pipeline: wgpu::RenderPipeline,
+    /// Overlay triangle edges on meshes with wire indices.
+    pub wireframe: bool,
     line_pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
@@ -119,16 +126,32 @@ impl Viewport3d {
             immediate_size: 0,
         });
 
-        let mesh_pipeline = make_pipeline(
-            device,
-            "mesh pipeline",
-            &mesh_layout,
-            &mesh_shader,
-            &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-            size_of::<MeshVertex>() as u64,
+        let mesh_pass = |label, topology, depth_write, fragment| {
+            make_pipeline(
+                device,
+                label,
+                &mesh_layout,
+                &mesh_shader,
+                &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                size_of::<MeshVertex>() as u64,
+                topology,
+                depth_write,
+                fragment,
+            )
+        };
+        let mesh_pipeline = mesh_pass(
+            "mesh",
             wgpu::PrimitiveTopology::TriangleList,
             true,
+            "fs_main",
         );
+        let depth_pipeline = mesh_pass(
+            "avatar depth",
+            wgpu::PrimitiveTopology::TriangleList,
+            true,
+            "fs_depth",
+        );
+        let wire_pipeline = mesh_pass("wire", wgpu::PrimitiveTopology::LineList, false, "fs_wire");
         let line_pipeline = make_pipeline(
             device,
             "line pipeline",
@@ -138,6 +161,7 @@ impl Viewport3d {
             size_of::<LineVertex>() as u64,
             wgpu::PrimitiveTopology::LineList,
             false,
+            "fs_main",
         );
 
         let grid_vertices = ground_grid(5.0, 0.1);
@@ -149,6 +173,9 @@ impl Viewport3d {
 
         Self {
             mesh_pipeline,
+            wire_pipeline,
+            depth_pipeline,
+            wireframe: false,
             line_pipeline,
             globals,
             globals_bind_group,
@@ -190,6 +217,7 @@ impl Viewport3d {
             contents: bytemuck::bytes_of(&ModelUniform {
                 model: model.to_cols_array_2d(),
                 color,
+                back: color,
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -214,8 +242,36 @@ impl Viewport3d {
             model,
             color,
             visible: true,
+            edges: None,
+            back: None,
         });
         handle
+    }
+
+    /// Upload cloth with a portable line-list overlay sharing its live vertex buffer.
+    pub fn add_cloth(&mut self, device: &wgpu::Device, mesh: &TriMesh, color: Rgba) -> MeshHandle {
+        let handle = self.add_mesh(device, mesh, color);
+        let edges: Vec<u32> = mesh
+            .triangles
+            .iter()
+            .flat_map(|&[a, b, c]| [a, b, b, c, c, a])
+            .collect();
+        self.meshes.last_mut().expect("just added").edges = Some(device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("cloth edges"),
+                contents: bytemuck::cast_slice(&edges),
+                usage: wgpu::BufferUsages::INDEX,
+            },
+        ));
+        handle
+    }
+
+    /// Set independent display colours without altering the mesh transform.
+    pub fn set_face_colors(&mut self, handle: MeshHandle, front: Rgba, back: Option<Rgba>) {
+        if let Some(m) = self.meshes.iter_mut().find(|m| m.handle == handle) {
+            m.color = front;
+            m.back = back;
+        }
     }
 
     /// Replace a mesh's vertex positions and normals (same vertex count as
@@ -317,23 +373,43 @@ impl Viewport3d {
             let u = ModelUniform {
                 model: m.model.to_cols_array_2d(),
                 color: m.color,
+                back: m.back.unwrap_or(m.color),
             };
             queue.write_buffer(&m.uniform, 0, bytemuck::bytes_of(&u));
         }
 
         let mut pass = target.begin_pass(encoder, "viewport 3d", self.clear_color);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
-        pass.set_pipeline(&self.mesh_pipeline);
-        for m in self.meshes.iter().filter(|m| m.visible) {
-            pass.set_bind_group(1, &m.bind_group, &[]);
-            pass.set_vertex_buffer(0, m.vertices.slice(..));
-            pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..m.index_count, 0, 0..1);
-        }
-        if self.show_grid {
-            pass.set_pipeline(&self.line_pipeline);
-            pass.set_vertex_buffer(0, self.grid.slice(..));
-            pass.draw(0..self.grid_vertex_count, 0..1);
+        // Draw opaque cloth before the translucent body. A depth-only pass
+        // prevents overlapping avatar triangles from accumulating opacity.
+        for transparent in [false, true] {
+            for m in self
+                .meshes
+                .iter()
+                .filter(|m| m.visible && m.color[3] > 0.0 && (m.color[3] < 1.0) == transparent)
+            {
+                pass.set_bind_group(1, &m.bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertices.slice(..));
+                pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if transparent {
+                    pass.set_pipeline(&self.depth_pipeline);
+                    pass.draw_indexed(0..m.index_count, 0, 0..1);
+                }
+                pass.set_pipeline(&self.mesh_pipeline);
+                pass.draw_indexed(0..m.index_count, 0, 0..1);
+                if self.wireframe
+                    && let Some(edges) = &m.edges
+                {
+                    pass.set_pipeline(&self.wire_pipeline);
+                    pass.set_index_buffer(edges.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..m.index_count * 2, 0, 0..1);
+                }
+            }
+            if self.show_grid && !transparent {
+                pass.set_pipeline(&self.line_pipeline);
+                pass.set_vertex_buffer(0, self.grid.slice(..));
+                pass.draw(0..self.grid_vertex_count, 0..1);
+            }
         }
     }
 }
@@ -348,13 +424,18 @@ fn make_pipeline(
     stride: u64,
     topology: wgpu::PrimitiveTopology,
     depth_write: bool,
+    fragment: &str,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(if fragment == "fs_wire" {
+                "vs_wire"
+            } else {
+                "vs_main"
+            }),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: stride,
@@ -381,7 +462,7 @@ fn make_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target::COLOR_FORMAT,

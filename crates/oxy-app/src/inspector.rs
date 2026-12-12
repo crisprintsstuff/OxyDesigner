@@ -97,7 +97,7 @@ impl OxyApp {
                 let trailing = if self.workspace == Workspace::Simulate {
                     position_label(&p.arrangement)
                 } else if p.flags.hidden {
-                    "hidden".into()
+                    "excluded".into()
                 } else if p.flags.frozen {
                     "frozen".into()
                 } else {
@@ -258,8 +258,8 @@ impl OxyApp {
 
         ui.horizontal(|ui| {
             let flags = piece.flags;
-            if theme::chip(ui, "Hidden", flags.hidden, true)
-                .on_hover_text("Leave this piece out of the simulation")
+            if theme::chip(ui, "Exclude", flags.hidden, true)
+                .on_hover_text("Remove this piece and its seams from simulation. Use View → Isolate for display only.")
                 .clicked()
             {
                 self.run(PatternCommand::SetFlags(
