@@ -30,7 +30,8 @@ simulation. Project format 1.2 saves the pattern, placement and preset IDs,
 but omits the imported body, pins, solver settings and settled drape.
 
 Phase 1 has started. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
-covers edits, reload and offscreen timing. Shared selection is next.
+covers edits, reload and offscreen timing. Selection now links the
+3D garment, 2D patterns and piece list. View controls and isolation are next.
 
 ## Delivery sequence
 

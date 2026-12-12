@@ -23,7 +23,7 @@ feature before implementation. Start with the following focused PRs in order.
    edits, pin loss, reload behaviour, particle and seam counts, step time
    and frame time. Capture reproducible inputs and separate expected fixes
    from invariants. Keep existing headless drape tests passing.
-2. [ ] **Shared selection (P1.2, P3.4).** Extend CPU picking in
+2. [x] **Shared selection (P1.2, P3.4).** Extend CPU picking in
    `oxy-app::garment` with piece ID, triangle and local coordinates. Reject
    stale revisions. Update document selection from either pane or object list.
    Highlight the same panel in both views and the inspector. Test left vs

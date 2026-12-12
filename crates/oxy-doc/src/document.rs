@@ -190,6 +190,19 @@ impl Document {
         }
     }
 
+    /// Apply a click from any view. An additive click toggles the hit item
+    /// and leaves the selection unchanged on a miss. A plain miss clears it.
+    pub fn select_click(&mut self, hit: Option<crate::SelItem>, additive: bool) {
+        if additive {
+            if let Some(item) = hit {
+                self.selection.toggle(item);
+                self.events.push(DocEvent::SelectionChanged);
+            }
+        } else {
+            self.select(hit);
+        }
+    }
+
     /// Take the events emitted since the last call.
     pub fn drain_events(&mut self) -> Vec<DocEvent> {
         std::mem::take(&mut self.events)

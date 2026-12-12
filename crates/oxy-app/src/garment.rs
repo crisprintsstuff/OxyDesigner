@@ -13,7 +13,7 @@ use eframe::egui;
 use oxy_collision::TriangleBvh;
 use oxy_doc::drape::{self, Drape};
 use oxy_io::obj_export::ExportPiece;
-use oxy_math::{Mat4, Vec3, Vec4};
+use oxy_math::{Mat4, Ray3, Vec2, Vec3, Vec4};
 use oxy_mesh::TriMesh;
 use oxy_pattern::{Pattern, PieceId};
 use oxy_render::{MeshHandle, OrbitCamera, Viewport3d};
@@ -129,6 +129,8 @@ pub struct DrapeFrame {
     pub time: f32,
     pub seam_links: usize,
     pub sewing: bool,
+    // Same order as the exported meshes, including when a panel was skipped.
+    pieces: Vec<PieceId>,
     positions: Vec<Vec3>,
     pinned: Vec<u32>,
     meshes: Vec<(Vec<Vec3>, Vec<Vec3>)>,
@@ -246,6 +248,7 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
             time: d.world.time(),
             seam_links: d.world.seam_link_count(),
             sewing: d.world.is_sewing(),
+            pieces: d.pieces.iter().map(|p| p.piece).collect(),
             positions: d.world.positions().to_vec(),
             pinned: (0..d.world.particle_count() as u32)
                 .filter(|&i| d.world.is_pinned(i))
@@ -445,6 +448,73 @@ impl Garment {
         result.message
     }
 
+    /// Pick the nearest visible panel, triangle index and point in local pattern metres.
+    fn panel_hit(&self, ray: &Ray3) -> Option<(PieceId, usize, Vec2)> {
+        if !self.can_select() {
+            return None;
+        }
+        let mut closest = f32::INFINITY;
+        let mut hit = None;
+        for (&id, mesh) in self
+            .frame
+            .as_ref()?
+            .pieces
+            .iter()
+            .zip(self.export_pieces()?)
+        {
+            for (index, tri) in mesh.triangles.iter().enumerate() {
+                let [a, b, c] = tri.map(|i| mesh.positions[i as usize]);
+                if let Some((t, weights)) = ray.triangle_hit(a, b, c)
+                    && t < closest
+                {
+                    closest = t;
+                    let [u, v, w] = tri.map(|i| mesh.uvs[i as usize]);
+                    hit = Some((id, index, u * weights.x + v * weights.y + w * weights.z));
+                }
+            }
+        }
+        if hit.is_some()
+            && self
+                .body
+                .as_ref()
+                .is_some_and(|body| body.occludes(ray, closest))
+        {
+            return None;
+        }
+        hit
+    }
+
+    /// A stale frame or an active pin tool must not even clear the selection.
+    pub fn can_select(&self) -> bool {
+        self.visible && self.tool == Tool3d::Grab && self.frame_revision == Some(self.revision)
+    }
+
+    pub fn panel_at(
+        &self,
+        camera: &OrbitCamera,
+        rect: egui::Rect,
+        pos: egui::Pos2,
+    ) -> Option<PieceId> {
+        let (origin, dir) = view_ray(camera, rect, pos);
+        self.panel_hit(&Ray3 { origin, dir })
+            .map(|(piece, _, _)| piece)
+    }
+
+    /// Override display colours only. Export and fabric assignments stay intact.
+    pub fn highlight(&self, viewport: &mut Viewport3d, selection: &oxy_doc::Selection) {
+        let Some(frame) = &self.frame else { return };
+        for ((&id, &handle), mesh) in frame.pieces.iter().zip(&self.handles).zip(&self.export) {
+            let color = if self.frame_revision == Some(self.revision)
+                && selection.contains(oxy_doc::SelItem::Piece(id))
+            {
+                theme::render_of(theme::ACCENT)
+            } else {
+                theme::render_rgba(mesh.color, 1.0)
+            };
+            viewport.set_transform_and_color(handle, Mat4::IDENTITY, color);
+        }
+    }
+
     /// Pick radius in metres for a cursor at `distance` from the camera.
     fn pick_radius(camera: &OrbitCamera, rect: egui::Rect, distance: f32) -> f32 {
         // About 8 screen points.
@@ -453,7 +523,7 @@ impl Garment {
     }
 
     fn pick(&self, camera: &OrbitCamera, rect: egui::Rect, pos: egui::Pos2) -> Option<(u32, f32)> {
-        if self.frame_revision != Some(self.revision) {
+        if !self.visible || self.frame_revision != Some(self.revision) {
             return None;
         }
         let frame = self.frame.as_ref()?;
@@ -486,6 +556,7 @@ impl Garment {
             Tool3d::Grab => {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && self.running
+                    && !response.ctx.input(|i| i.modifiers.shift)
                     && let Some(at) = press_origin
                 {
                     self.grab = self.pick(camera, rect, at);

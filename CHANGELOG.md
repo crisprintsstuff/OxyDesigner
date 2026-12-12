@@ -8,6 +8,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Shared panel selection across the 3D view, 2D patterns and piece list.
+  Click a panel in Grab to inspect it, or Shift-click to toggle it.
 - Starter-shirt regression test for sleeve edits and project reloads, plus
   an optional offscreen 3D timing test for Phase 1.
 

@@ -69,6 +69,12 @@ canvas share the center, with tools on the left and an inspector on the right.
 
 ## Controls and projects
 
+**Shared selection** — In **Grab**, click a garment panel in 3D to select
+the same piece on the 2D canvas and in the Pattern inspector. Selection
+also works from the piece list or the 2D Select tool. Shift-click or
+Ctrl-click (Command-click on macOS) toggles a piece. Click empty space
+to clear. **Pin** clicks only change pins. Leaving Simulate restores Grab.
+
 **3D view** — left-drag orbits, right/middle-drag or Shift+drag
 pans, scroll zooms, `F` frames everything. **2D canvas** — a toolbar on the
 canvas switches tools (hotkeys in brackets): **Select** (`V`) clicks to select

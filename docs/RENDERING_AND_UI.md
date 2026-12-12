@@ -65,6 +65,22 @@ Pleat, Notch, Seam Allowance, Grainline, Segment Sew, Free Sew, Edit Seam,
 Measure, Ruler/Guides, Trace (from 3D), Grade.
 
 ### 3D tools
+
+**Implemented panel selection (P1.2, P3.4)**
+
+A Grab click tests both faces of current drape triangles on the CPU. The
+nearest hit maps to a stable piece ID, triangle index and local rest point
+in metres using barycentric weights. The avatar BVH rejects occluded hits.
+Hidden garments and stale revisions ignore clicks. Pin clicks and live
+cloth drags remain separate from selection. Leaving Simulate resets Pin
+to Grab so the hidden tool cannot change pins.
+
+All views use document selection. Display highlights leave fabric data,
+export colours, undo and the drape unchanged. A plain miss clears selection,
+while an additive miss preserves it.
+
+**Further tools**
+
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,
 Arrange (anchor placement), Fold (rotate around a fold line), Freeze toggle,
 Measure (circumference/length on garment/avatar), Button/Buttonhole, Zipper,
@@ -78,8 +94,8 @@ A default keymap with our own bindings, fully remappable via
 
 ### 3.1 Architecture
 - `wgpu` device shared by egui and our views. Each view renders into its own
-  offscreen texture, which egui displays as an image (picking uses the same
-  textures with ID buffers).
+  offscreen texture, which egui displays as an image (ID buffers are
+  planned for picking if CPU profiling warrants them).
 - A render graph-lite: an ordered list of passes with explicit resource
   declarations (no general graph in v1).
 

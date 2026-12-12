@@ -23,6 +23,12 @@ impl Ray3 {
     /// Ray parameter where the ray meets a triangle (Möller–Trumbore), or
     /// `None` if it misses. Both faces count as hits.
     pub fn intersect_triangle(&self, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+        self.triangle_hit(a, b, c).map(|(distance, _)| distance)
+    }
+
+    /// Distance along the ray and barycentric weights in (a, b, c) order.
+    /// Accepts either winding and skips parallel or degenerate triangles.
+    pub fn triangle_hit(&self, a: Vec3, b: Vec3, c: Vec3) -> Option<(f32, Vec3)> {
         const EPS: f32 = 1e-9;
         let (e1, e2) = (b - a, c - a);
         let p = self.dir.cross(e2);
@@ -42,7 +48,7 @@ impl Ray3 {
             return None;
         }
         let t = e2.dot(q) * inv;
-        (t >= 0.0).then_some(t)
+        (t >= 0.0).then_some((t, Vec3::new(1.0 - u - v, u, v)))
     }
 
     /// Ray parameter of the nearest point where the ray enters an AABB
@@ -114,6 +120,16 @@ mod tests {
         let (a, b, c) = (Vec3::ZERO, Vec3::X, Vec3::Y);
         let t = ray([0.25, 0.25, 2.0], [0.0, 0.0, -1.0]).intersect_triangle(a, b, c);
         assert_eq!(t, Some(2.0));
+        let r = ray([0.25, 0.5, 2.0], [0.0, 0.0, -1.0]);
+        assert_eq!(
+            r.triangle_hit(a, b, c),
+            Some((2.0, Vec3::new(0.25, 0.25, 0.5)))
+        );
+        assert_eq!(
+            r.triangle_hit(a, c, b),
+            Some((2.0, Vec3::new(0.25, 0.5, 0.25)))
+        );
+        assert_eq!(r.triangle_hit(a, a, c), None);
         assert!(
             ray([0.8, 0.8, 2.0], [0.0, 0.0, -1.0])
                 .intersect_triangle(a, b, c)
