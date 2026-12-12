@@ -386,3 +386,15 @@ fn drop_scene_metrics() {
         );
     }
 }
+
+#[test]
+fn restored_pin_holds_its_world_target() {
+    let mut world = ClothWorld::new(SimSettings::default());
+    world.add_patch(&sheet(|p| Vec3::new(p.x, 1.0, p.y), 4));
+    let target = world.positions()[0] + Vec3::Y * 0.01;
+    world.pin_at(0, target);
+    world.step(1.0 / 60.0);
+    assert_eq!(world.positions()[0], target);
+    world.set_pinned(0, false);
+    assert_eq!(world.pinned_count(), 0);
+}

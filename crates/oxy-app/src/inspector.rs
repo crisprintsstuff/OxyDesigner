@@ -688,14 +688,15 @@ impl OxyApp {
                 self.garment.reset();
             }
             if ui.button("Clear pins").clicked() {
-                self.garment.clear_pins();
+                self.run(PatternCommand::SetPins(Vec::new()));
             }
         });
+        let mut settings = self.doc.pattern().scene().simulation;
         egui::Grid::new("sim-props")
             .num_columns(2)
             .spacing([10.0, 6.0])
             .show(ui, |ui| {
-                let s = &mut self.garment.settings;
+                let s = &mut settings;
                 ui.label(RichText::new("Substeps").color(TEXT_DIM));
                 ui.add(egui::Slider::new(&mut s.substeps, 4..=30));
                 ui.end_row();
@@ -707,10 +708,10 @@ impl OxyApp {
                 ui.end_row();
             });
         ui.horizontal_wrapped(|ui| {
-            let s = &mut self.garment.settings;
-            let gravity_on = s.gravity.y != 0.0;
+            let s = &mut settings;
+            let gravity_on = s.gravity;
             if theme::chip(ui, "Gravity", gravity_on, true).clicked() {
-                s.gravity.y = if gravity_on { 0.0 } else { -9.81 };
+                s.gravity = !gravity_on;
             }
             if theme::chip(ui, "Floor", s.floor, true).clicked() {
                 s.floor = !s.floor;
@@ -725,6 +726,12 @@ impl OxyApp {
                 self.garment.visible = !self.garment.visible;
             }
         });
+        if settings != self.doc.pattern().scene().simulation {
+            self.run(PatternCommand::SetSimulation(settings));
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.doc.end_interaction();
+        }
         if let Some(d) = self.garment.drape() {
             let st = d.stats;
             ui.add_space(4.0);

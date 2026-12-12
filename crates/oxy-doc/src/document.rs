@@ -12,6 +12,8 @@ pub struct ChangeSet {
     /// deleted ones. Meshes and render caches for these must be rebuilt.
     pub pieces: BTreeSet<PieceId>,
     pub seams_changed: bool,
+    /// Avatar, solver controls or attachments changed.
+    pub scene_changed: bool,
 }
 
 impl ChangeSet {
@@ -19,11 +21,12 @@ impl ChangeSet {
         Self {
             pieces: patch.affected_pieces(),
             seams_changed: patch.touches_seams(),
+            scene_changed: patch.touches_scene(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pieces.is_empty() && !self.seams_changed
+        self.pieces.is_empty() && !self.seams_changed && !self.scene_changed
     }
 }
 

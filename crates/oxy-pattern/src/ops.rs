@@ -221,6 +221,7 @@ pub fn delete_piece(rec: &mut Recorder<'_>, piece: PieceId) -> Result<(), EditEr
     for e in edges {
         rec.remove_edge(e);
     }
+    rec.scene_mut().pins.retain(|p| p.piece != piece);
     rec.remove_piece(piece);
     Ok(())
 }
@@ -439,6 +440,12 @@ pub fn set_arrangement(
     piece: PieceId,
     arrangement: Arrangement,
 ) -> Result<(), EditError> {
+    if rec
+        .piece(piece)
+        .is_some_and(|p| p.arrangement != arrangement)
+    {
+        rec.scene_mut().pins.retain(|p| p.piece != piece);
+    }
     let a = arrangement;
     let finite = [
         a.angle, a.height, a.radius, a.offset, a.axis.x, a.axis.y, a.tilt,

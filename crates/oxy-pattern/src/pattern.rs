@@ -13,6 +13,8 @@ use crate::model::*;
 /// undone exactly.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pattern {
+    #[serde(default, skip_serializing_if = "crate::Scene::is_default")]
+    pub(crate) scene: crate::Scene,
     pub(crate) pieces: Arena<PieceId, Piece>,
     pub(crate) vertices: Arena<VertexId, Vertex>,
     pub(crate) edges: Arena<EdgeId, Edge>,
@@ -30,6 +32,11 @@ pub enum Hit {
 }
 
 impl Pattern {
+    /// Authored avatar, simulation parameters and pins.
+    pub fn scene(&self) -> &crate::Scene {
+        &self.scene
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

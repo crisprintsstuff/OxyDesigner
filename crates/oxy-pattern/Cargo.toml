@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 oxy-math.workspace = true
 oxy-mesh.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true
 
 [dev-dependencies]

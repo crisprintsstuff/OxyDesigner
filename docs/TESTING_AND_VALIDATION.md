@@ -58,6 +58,18 @@ The front pin survived the edit and disappeared on reload. Vertex positions
 are compared within 1e-12 m because the JSON reader rounded the edited
 coordinate from 0.19999999999999998 m to 0.2 m.
 
+### Phase 2 fitting data
+
+Run `cargo test --workspace --bin oxydesigner shirt_sleeve_edit_and_reload -- --nocapture`.
+The Phase 1 table above records the original baseline. With format 1.4 both
+pins should remain after widening the cuff and reopening the project.
+
+Import a body, pin the cuff, change substeps and turn gravity off. Save and
+move the source mesh. Reopen and confirm the same body, controls and pin.
+Clear pins and undo. Start a new project and check the placeholder and
+defaults return. Test recovery copies with
+`cargo test -p oxy-doc --test project authored_scene`.
+
 ### Desktop smoke test
 
 1. Start the editor and press Space to drape the starter T-shirt. Save a copy

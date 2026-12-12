@@ -4,10 +4,10 @@
 //!
 //! ```text
 //! manifest.json   format name and version, app version, units, entries
-//! pattern.json    the Pattern (pieces, vertices, edges, lines, seams)
+//! pattern.json    the Pattern and authored scene
 //! ```
 //!
-//! Later phases add entries (scene, materials, sim state, assets). Readers
+//! Later phases add entries (materials, sim state, assets). Readers
 //! ignore entries they do not know, so newer minor versions still open.
 //! A newer *major* version is refused. Older versions go through
 //! [`migrate`] before deserialising.
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 /// Value of `manifest.format`; identifies an OxyDesigner project.
 pub const FORMAT_NAME: &str = "oxydesigner-project";
 /// Current format version written by this build.
-pub const FORMAT_VERSION: FormatVersion = FormatVersion { major: 1, minor: 3 };
+pub const FORMAT_VERSION: FormatVersion = FormatVersion { major: 1, minor: 4 };
 /// File extension, without the dot.
 pub const EXTENSION: &str = "oxy";
 
@@ -71,6 +71,8 @@ impl Manifest {
 /// Errors from reading or writing project files.
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
+    #[error("pattern and embedded avatar exceed the 256 MiB project entry limit")]
+    TooLarge,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("not an OxyDesigner project ({0})")]
@@ -102,7 +104,11 @@ pub fn write_project<W: Write + Seek>(pattern: &Pattern, writer: W) -> Result<()
     zip.start_file(MANIFEST, opts)?;
     zip.write_all(&pretty_json(&Manifest::current())?)?;
     zip.start_file(PATTERN, opts)?;
-    zip.write_all(&pretty_json(pattern)?)?;
+    let data = pretty_json(pattern)?;
+    if data.len() as u64 > MAX_ENTRY_BYTES {
+        return Err(ProjectError::TooLarge);
+    }
+    zip.write_all(&data)?;
     zip.finish()?;
     Ok(())
 }
@@ -129,12 +135,15 @@ pub fn read_project<R: Read + Seek>(reader: R) -> Result<Pattern, ProjectError> 
         return Err(ProjectError::TooNew { found: version });
     }
 
-    let pattern_json: serde_json::Value =
-        serde_json::from_slice(&read_entry(&mut zip, PATTERN)?)
-            .map_err(|e| ProjectError::Corrupt(format!("pattern.json: {e}")))?;
-    let pattern_json = migrate(version, pattern_json)?;
-    let pattern: Pattern = serde_json::from_value(pattern_json)
-        .map_err(|e| ProjectError::Corrupt(format!("pattern.json: {e}")))?;
+    let bytes = read_entry(&mut zip, PATTERN)?;
+    let corrupt = |e| ProjectError::Corrupt(format!("pattern.json: {e}"));
+    // Avoid building a second tree of JSON values for embedded avatar arrays.
+    let pattern: Pattern = if version.major == FORMAT_VERSION.major {
+        serde_json::from_slice(&bytes).map_err(corrupt)?
+    } else {
+        let json = serde_json::from_slice(&bytes).map_err(corrupt)?;
+        serde_json::from_value(migrate(version, json)?).map_err(corrupt)?
+    };
     oxy_pattern::lint::validate_structure(&pattern).map_err(ProjectError::Corrupt)?;
     Ok(pattern)
 }

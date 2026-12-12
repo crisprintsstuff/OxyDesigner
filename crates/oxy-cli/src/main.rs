@@ -7,7 +7,7 @@
 //! ```
 //!
 //! `drape` builds the cloth from the project's pieces, arrangement, fabrics
-//! and seams, simulates it on the avatar (the placeholder figure unless
+//! and seams, simulates it on the saved body or placeholder (unless
 //! `--avatar` is given), prints one line of metrics and optionally exports the
 //! result as glTF binary or OBJ + MTL. It is deterministic: the same inputs give the same
 //! output.
@@ -19,7 +19,6 @@ use std::process::ExitCode;
 use anyhow::{Context, bail};
 use oxy_collision::TriangleBvh;
 use oxy_doc::{Document, drape};
-use oxy_sim::SimSettings;
 
 const HELP: &str = "\
 oxy-cli drape <project.oxy | --sample> [options]
@@ -29,7 +28,7 @@ Simulate a project's garment on an avatar and print metrics.
 Options:
   --sample[=NAME]      use a starter garment instead of a project:
                        tank-top (default) or t-shirt
-  --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: placeholder figure
+  --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: project body or placeholder
   --seconds S          simulated time (default 4)
   --export OUT         write the draped garment: OUT.glb (glTF) or OUT.obj (+ .mtl)
   --no-self-collision  disable cloth–cloth collision
@@ -107,6 +106,12 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
     Ok(Cmd::Drape(d))
 }
 
+fn project_settings(doc: &Document, args: &DrapeArgs) -> oxy_sim::SimSettings {
+    let mut settings = drape::settings(doc.pattern());
+    settings.self_collision &= args.self_collision;
+    settings
+}
+
 /// Run a drape and return the metrics line.
 fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     let doc = match &a.project {
@@ -122,13 +127,15 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
                 .with_context(|| format!("importing {}", p.display()))?
                 .0
         }
-        None => oxy_mesh::primitives::placeholder_figure(),
+        None => match &doc.pattern().scene().avatar {
+            Some(body) => {
+                oxy_mesh::TriMesh::from_positions(body.positions.clone(), body.triangles.clone())?
+            }
+            None => oxy_mesh::primitives::placeholder_figure(),
+        },
     };
     let body = TriangleBvh::new(&avatar.positions, &avatar.triangles);
-    let settings = SimSettings {
-        self_collision: a.self_collision,
-        ..SimSettings::default()
-    };
+    let settings = project_settings(&doc, a);
     let mut d = drape::build(doc.pattern(), settings, Some(body), &BTreeMap::new());
     if d.pieces.is_empty() {
         bail!("the pattern has no visible pieces that could be meshed");
@@ -222,6 +229,27 @@ mod tests {
         };
         assert_eq!(d.sample.as_deref(), Some("t-shirt"));
         assert!(matches!(parse(&args("--version")).unwrap(), Cmd::Print(_)));
+    }
+
+    #[test]
+    fn cli_respects_project_controls_and_explicit_override() {
+        let mut doc = oxy_doc::sample::tank_top();
+        let mut controls = doc.pattern().scene().simulation;
+        controls.substeps = 16;
+        for enabled in [true, false] {
+            controls.self_collision = enabled;
+            doc.execute(&oxy_doc::PatternCommand::SetSimulation(controls))
+                .unwrap();
+            for flag in ["", "--no-self-collision"] {
+                let Cmd::Drape(options) = parse(&args(&format!("drape shirt.oxy {flag}"))).unwrap()
+                else {
+                    panic!("drape expected")
+                };
+                let s = project_settings(&doc, &options);
+                assert_eq!(s.substeps, 16);
+                assert_eq!(s.self_collision, enabled && flag.is_empty());
+            }
+        }
     }
 
     #[test]

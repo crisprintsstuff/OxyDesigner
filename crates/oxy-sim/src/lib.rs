@@ -459,6 +459,15 @@ impl ClothWorld {
         }
     }
 
+    /// Fix a particle at a world-space target (metres) without residual velocity.
+    pub fn pin_at(&mut self, i: u32, target: Vec3) {
+        if (i as usize) < self.x.len() && target.is_finite() {
+            self.set_pinned(i, true);
+            self.x[i as usize] = target;
+            self.x_prev[i as usize] = target;
+        }
+    }
+
     pub fn is_pinned(&self, i: u32) -> bool {
         self.pinned.get(i as usize).copied().unwrap_or(false)
     }
