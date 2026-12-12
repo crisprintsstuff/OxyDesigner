@@ -7,6 +7,11 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 
 ## [Unreleased]
 
+### Changed
+- Reorganized the roadmap and implementation plan into six phases, starting
+  with interactive 3D editing and tracking apparel and digital garment
+  workflows separately.
+
 ## [0.0.1] — 2026-12-10
 
 ### Added

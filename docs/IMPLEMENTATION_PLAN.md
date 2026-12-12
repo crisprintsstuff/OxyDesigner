@@ -1,9 +1,129 @@
-# Implementation Plan
+# Implementation plan
 
-This is the task-level breakdown of [ROADMAP.md](ROADMAP.md). Work packages
-(WP) are numbered `P<phase>.<n>`. Each WP lists tasks, its dependencies, an
-estimate in engineer-weeks (ew) and acceptance criteria (AC). Turn WPs into
-GitHub issues/epics; tasks become issue checklists.
+The six delivery phases below implement the [roadmap](ROADMAP.md). Track
+functional parity with CLO and Marvelous Designer separately. For each
+workflow, link the relevant public manual entry, an independent specification,
+an original test garment and the result for each reference application.
+Record gaps even when one application has no corresponding task.
+
+**How to read the plan**
+
+M1–M6 are delivery milestones. P0–P7 are stable
+engineering package groups used by existing code, design notes and issues.
+For example, Phase 1 starts with P2.8 and P3.1. Package numbers no longer
+specify sequence. Estimates in engineer-weeks (ew) describe the original
+scope and include completed work. Re-estimate remaining tasks per issue.
+
+## Phase 1 — Interactive 3D workspace
+
+Open or reference a [spec issue](../CONTRIBUTING.md#ground-rules) for each
+feature before implementation. Start with the following focused PRs in order.
+
+1. [ ] **Baseline (P2.8, P3.1).** Use the starter shirt to record sleeve
+   edits, pin loss, reload behaviour, particle and seam counts, step time
+   and frame time. Capture reproducible inputs and separate expected fixes
+   from invariants. Keep existing headless drape tests passing.
+2. [ ] **Shared selection (P1.2, P3.4).** Extend CPU picking in
+   `oxy-app::garment` with piece ID, triangle and local coordinates. Reject
+   stale revisions. Update document selection from either pane or object list.
+   Highlight the same panel in both views and the inspector. Test left vs
+   right sleeve, additive selection, deselection, grab and pin gestures.
+3. [ ] **View controls (P0.3, P0.4, P3.4).** Frame selected panels, switch
+   between split and maximized views, preserve both cameras and add front,
+   side and back orthographic views. Add wireframe, face colours and avatar
+   opacity. Keep temporary visibility out of the drape builder. Preserve old
+   hidden-piece exclusion on load and distinguish freeze from exclusion.
+   Assert that isolation leaves simulation topology and pins unchanged.
+4. [ ] **Placement (P2.7, P3.4).** Add paused translation and rotation
+   handles for one or more pieces. Store arrangement through document
+   commands. Coalesce each drag into one undo step. Test cancel, undo,
+   redo and save/reload separately from live cloth dragging.
+5. [ ] **Seam inspection (P1.6, P3.2).** Resolve boundary hits to edge and
+   arc-length range. Highlight both sides with direction marks in 2D and
+   3D. Test reversed and many-to-many seams. Reuse these hits in Phase 3.
+
+**M1 evidence**
+
+Run the roadmap sleeve demo and affected desktop smoke
+checks. Attach split and maximized screenshots, tested platform and input
+devices, and before/after counts. Profile CPU selection before adding GPU
+picking. Scene persistence can start once selection references are defined.
+
+## Phase 2 — Resume a fitting
+
+- [ ] **Scene data (P1.2, P1.3, P3.4).** Persist avatar reference or embedded
+  asset, transform, settings and pins with piece-local pattern coordinates
+  and world targets. Include dirty tracking, undo, autosave and relinking.
+  Add versioned fixtures and test old projects without rewriting goldens.
+- [ ] **Remesh (P2.9, P3.1).** Preserve unchanged pieces. Interpolate
+  positions and velocities on old rest triangles using edit correspondence.
+  Relax new regions, rebind pins and flag lost attachments for repair.
+  Keep explicit rearrangement and reset available.
+- [ ] **Restore (P1.3, P2.9).** Validate optional snapshots against mesh,
+  body and settings. Test M2 with a changed particle distance, a missing
+  body and a corrupt cache. Fall back to authored data without losing pins.
+
+## Phase 3 — Draft, sew and arrange (alpha)
+
+- [ ] **Partial sewing (P1.6, P2.6, P3.2).** Let users drag endpoints on
+  curves in 2D and then 3D through one range command. Preview overlap,
+  length and direction. Match notches and specify ease while retaining
+  warnings for unintended mismatches. Test reversal, splits and undo.
+- [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, create internal
+  lines, close darts, split by distance, cut, join, offset, slash and spread.
+  Add reusable blocks, notch editing and seam walking. Preserve references
+  through edits. Exercise the mirrored bodice and partial opening.
+- [ ] **Body setup (P2.7, P3.3, P7.5).** Check units, facing and floor.
+  Add measurements and editable landmarks with saved torso and limb anchors.
+  Verify placement on an original body, an OxyCharacter GLB and another OBJ.
+- [ ] **Alpha (P3.6).** Record M3 timings from a new tester, test recovery
+  and document the blank-project workflow.
+
+## Phase 4 — Reliable fit and fabric behaviour
+
+- [ ] **Contact (P2.4, P2.5, P5.1).** Test crossing strips, folded hem,
+  tight armhole and layered cuff. Implement edge contacts, continuous
+  detection and ordered layers. Record penetration depth, duration, missed
+  contacts and inversions alongside seam gaps and timings in P2.8.
+- [ ] **Materials (P2.3, P3.5).** Edit and save density, directional stretch,
+  shear, bend, friction and thickness with units and swatch tests.
+- [ ] **Analysis (P4.3).** Show directional strain and body clearance with
+  legends and point probes in both views. Check known extensions and loads
+  before reporting pressure. Publish M4 results with hardware, resolution,
+  particle counts, solver settings and before/after metrics.
+
+## Phase 5 — Construction through complete garments (beta)
+
+- [ ] Pleated skirt (P5.2–P5.3). Test rest angles and elastic gathering.
+- [ ] Zip hoodie (P5.1, P5.4). Test internal attachments and moving slider.
+- [ ] Dress shirt (P5.4–P5.5). Test functional closures and decorative stitches.
+- [ ] Lined jacket (P5.1–P5.5). Test stiffening and layered lapels on reload.
+- [ ] Fitted trousers (P1.5, P5.4). Check waistband, fly, pockets and ease.
+
+For each M5 demo, record provenance, add a headless regression scene and
+publish a tutorial. Model load-bearing closures as constraints and keep
+decorative geometry out of collision meshes where possible.
+
+## Phase 6 — Production delivery
+
+- [ ] **Apparel (P1.7, P5.6, P7.3).** Start after Phase 3 with joined
+  allowance corners, grain, notches, cut counts, labels and tiled PDF/SVG.
+  Verify actual-size printing and sew a sample. Round-trip DXF-AAMA/ASTM,
+  check measurements across five sizes, then verify colourways, nesting,
+  fabric consumption and tech-pack quantities against the same garment.
+- [ ] **Digital garment (P4.1–P4.6, P7.1).** Add real-scale repeats, graphic
+  placement, PBR maps, shadows and UV editing/packing. Test separate and
+  welded seams, thin and thick exports, baked textures, topology and LODs
+  in Blender. Retain zero GLB validation errors and warnings.
+- [ ] **Motion (P6.1–P6.4).** After stable body contacts, animate a skinned
+  avatar with moving collision geometry. Record with fixed topology, scrub,
+  reopen and compare exported frames at start, middle and end of the M6 walk.
+- [ ] **Review (P7.6–P7.7).** Check both parity inventories against M6.
+  Record outstanding tasks per application. Follow the release checklist
+  separately. Profile before scheduling GPU acceleration (P6.5), offline
+  rendering (P7.2) or automatic pattern extraction (P5.7).
+
+## Engineering package catalogue
 
 Conventions for every WP:
 - Core logic lands with unit tests. Public APIs get rustdoc with examples.
@@ -13,7 +133,7 @@ Conventions for every WP:
 
 ---
 
-## Phase 0 — Foundations
+## P0 — Foundations
 
 ### P0.1 Workspace & CI (1.5 ew)
 - [x] Root `Cargo.toml` workspace with all crates from ARCHITECTURE §3 as
@@ -67,7 +187,7 @@ Conventions for every WP:
       dependencies clear `cargo deny` advisories
 - [x] OBJ/glTF/GLB import (static) via `oxy-io` and display, from the menu,
       drag and drop, or a command-line path; centimetre assets auto-scaled
-- **AC:** M0 demo (see ROADMAP).
+- **AC:** Open a mesh and navigate the 3D view alongside the pattern canvas.
 
 ### P0.5 Governance docs (1 ew)
 - [ ] ADRs 0002–0006 accepted (0001 and licence files done); `CONTRIBUTING.md`,
@@ -75,7 +195,7 @@ Conventions for every WP:
 
 ---
 
-## Phase 1 — 2D Pattern Editor
+## P1 — 2D Pattern Editor
 
 ### P1.1 Pattern model (3 ew) — deps: P0.2
 - [x] Types from PATTERN_SYSTEM §2 with stable `u64` IDs (`Arena`), serde derive
@@ -89,7 +209,7 @@ Conventions for every WP:
 
 ### P1.2 Document & command system (3 ew) — deps: P1.1
 - [x] `oxy-doc::Document` (pattern only for now; scene and materials come
-      with Phases 2–3), `Command` trait, `History` with merge/coalescing,
+      in P1.3 and P3.5), `Command` trait, `History` with merge/coalescing,
       `ChangeSet` and `DocEvent` bus
 - [x] Selection model (pieces, vertices, edges, seams, internal lines)
 - [x] Commands: create shapes, move/transform, set edge shape, split edge,
@@ -101,7 +221,7 @@ Conventions for every WP:
 
 ### P1.3 Project I/O (2 ew) — deps: P1.2
 - [x] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json
-- [ ] Asset entries (textures, avatars) — with Phases 3–4
+- [ ] Asset entries (textures, avatars) — body in Phase 2, textures in Phase 6
 - [x] Versioning + migration scaffold, golden files
 - [x] Autosave + recovery
 - [x] App: New/Open/Save/Save As, unsaved-changes prompt, title with
@@ -153,11 +273,9 @@ Conventions for every WP:
 ### P1.8 SVG import (1 ew)
 - [ ] Closed paths → pieces, open paths → internal lines (user-selected)
 
-**Phase 1 total ≈ 27–30 ew**
-
 ---
 
-## Phase 2 — Cloth Simulation Core (parallel with Phase 1)
+## P2 — Cloth Simulation Core
 
 ### P2.1 Sim data model & mesh builder (3 ew) — deps: P0.2
 - [x] `oxy_sim::ClothWorld` (AoS for now, not the SoA of SIMULATION §2.1);
@@ -231,11 +349,9 @@ Conventions for every WP:
 - **AC:** re-meshing a draped sheet at a different resolution keeps
   positions within 2 mm of the original surface.
 
-**Phase 2 total ≈ 34–36 ew**
-
 ---
 
-## Phase 3 — Integration: Sew & Drape (Alpha)
+## P3 — Integration: Sew & Drape (Alpha)
 
 ### P3.1 Sim thread & app integration (3 ew)
 - [x] Play/pause/reset UI (Space)
@@ -255,7 +371,8 @@ Conventions for every WP:
 - **AC:** sew a T-shirt (shoulders, sides, sleeves) in < 3 minutes.
 
 ### P3.3 Avatar (4 ew)
-- [ ] `oxy-avatar`: load mesh (OBJ/glTF), collision settings, anchor
+- [x] Static mesh import via `oxy-io` (P0.4)
+- [ ] `oxy-avatar`: collision settings, anchor
       authoring tool, anchor sets per body part
 - [ ] Project-original base avatars (female, male, neutral) with
       provenance; default anchors
@@ -265,7 +382,7 @@ Conventions for every WP:
 - [x] Particle picking (CPU ray test), drag while simulating, pin by click,
       freeze/unfreeze, hide/show pieces, reset to arrangement;
       [ ] ID-buffer picking, box pin
-- [ ] Undo integration for pins & 3D placement commands
+- [ ] Undo integration for pins & 3D placement handles
 - **AC:** drag is stable (no explosion) at 10× gravity pull.
 
 ### P3.5 Fabric panel (2 ew)
@@ -277,11 +394,9 @@ Conventions for every WP:
 - [ ] Bug bash on the Alpha script (ROADMAP M3), crash/autosave
       verification, first user docs (`docs/user/`)
 
-**Phase 3 total ≈ 20 ew**
-
 ---
 
-## Phase 4 — Materials, Rendering & Export
+## P4 — Materials, Rendering & Export
 
 | WP | Tasks | ew |
 |----|-------|----|
@@ -297,7 +412,7 @@ opened in Blender with correct materials and UVs.
 
 ---
 
-## Phase 5 — Advanced Construction (Beta)
+## P5 — Advanced Construction (Beta)
 
 | WP | Tasks | ew |
 |----|-------|----|
@@ -313,7 +428,7 @@ opened in Blender with correct materials and UVs.
 
 ---
 
-## Phase 6 — Animation & GPU
+## P6 — Animation & GPU
 
 | WP | Tasks | ew |
 |----|-------|----|
@@ -327,7 +442,7 @@ opened in Blender with correct materials and UVs.
 
 ---
 
-## Phase 7 — Production & 1.0
+## P7 — Production & 1.0
 
 | WP | Tasks | ew |
 |----|-------|----|
@@ -338,41 +453,3 @@ opened in Blender with correct materials and UVs.
 | P7.5 Parametric avatar | Project-built statistical body model from CC0/own scans, measurement-driven sliders | 6 |
 | P7.6 Hardening | Perf pass, memory caps, crash reporting (opt-in), localisation (2 languages), accessibility review | 6 |
 | P7.7 Release | Installers & signing, docs site (mdBook), sample library, website, 1.0 release notes | 6 |
-
----
-
-## Effort summary
-
-| Phase | ew | Cumulative |
-|-------|----|-----------|
-| 0 Foundations | 8 | 8 |
-| 1 Pattern editor | 28 | 36 |
-| 2 Simulation core | 34 | 70 |
-| 3 Integration (Alpha) | 20 | 90 |
-| 4 Materials/render/export | 20 | 110 |
-| 5 Advanced construction (Beta) | 30 | 140 |
-| 6 Animation & GPU | 30 | 170 |
-| 7 Production 1.0 | 40 | 210 |
-
-≈ 210 engineer-weeks ≈ 18 months for a team of three, including ~15%
-buffer for integration and bug fixing inside each phase.
-
-## Critical path
-
-`P0.2 → P1.1 → P1.6 → P2.6 → P3.1 → P3.2 → (Alpha)`, together with
-`P2.2 → P2.4 → P2.5`. Self-collision (P2.5) is the highest-risk WP. Start it
-as early as P2.2 allows, and staff it with the most experienced
-physics engineer.
-
-## First 10 issues to open
-
-1. P0.1 Workspace skeleton + CI matrix
-2. P0.1 `deny.toml` + licence decision (ADR-0001)
-3. P0.2 `Curve2` with arc-length parameterisation
-4. P0.3 wgpu offscreen viewport + orbit camera
-5. P0.4 App shell with docked 2D/3D panes
-6. P1.1 Pattern model types + serde
-7. P1.2 Command/History with proptest
-8. P2.1 Cloth topology builder + graph colouring
-9. P2.2 XPBD membrane + bending with FD gradient tests
-10. P2.8 Scene RON format + `oxy-cli simulate`
