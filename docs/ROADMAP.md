@@ -26,14 +26,16 @@ A background XPBD solver handles directional stretch, bending, progressive
 sewing, body contact and vertex–face self-contact. Eight fabric presets,
 headless metrics, GLB and OBJ/MTL export and desktop packaging are in place.
 Changed panels restart from placement. Isolation affects only the 3D display.
-Exclude removes a panel from simulation. Project format 1.2 saves the pattern, placement and preset IDs,
+Exclude removes a panel from simulation. Project format 1.3 saves the pattern, placement and preset IDs,
 but omits the imported body, pins, solver settings and settled drape.
 
 Phase 1 has started. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
 covers edits, reload and offscreen timing. Selection now links the
 3D garment, 2D patterns and piece list. Split and single-pane layouts,
 orthographic views, selection framing, wireframe, face colours, avatar
-opacity and temporary isolation are in place. Placement handles are next.
+opacity and temporary isolation are in place. Paused Move and Rotate
+handles place visible panels together in one undo step. Seam inspection
+is next.
 
 ## Delivery sequence
 

@@ -72,6 +72,12 @@ pub const TEXT_FAINT: Color32 = rgb(TEXT_FAINT_RGB);
 pub const ACCENT: Color32 = rgb(ACCENT_RGB);
 /// "Running" / OK status.
 pub const GOOD: Color32 = rgb(GOOD_RGB);
+/// World X, Y and Z handles over the shaded garment.
+pub const AXIS_COLORS: [Color32; 3] = [
+    rgb([255, 112, 107]),
+    rgb([113, 228, 161]),
+    rgb([108, 180, 255]),
+];
 /// Warnings (pattern problems, unmeshed pieces).
 pub const WARN: Color32 = rgb(WARN_RGB);
 /// Selected list row (muted accent, not a solid pill).

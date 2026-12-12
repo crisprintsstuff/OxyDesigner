@@ -307,3 +307,82 @@ fn isolation_keeps_the_shirt_and_pins_intact() {
     assert!(!g.is_rebuilding());
     eprintln!("particles, links, pins, exported panels before and after: {before:?}");
 }
+
+#[test]
+fn paused_drag_respects_isolation_and_escape() {
+    use egui::{Event, PointerButton, RawInput};
+    use oxy_doc::SelItem;
+    let mut doc = sample::t_shirt();
+    let original = doc.pattern().clone();
+    let result = simulate(&mut None, build(&original, None));
+    let front = result.frame.pieces[0];
+    let sleeve = result.frame.pieces[2];
+    let mut g = Garment {
+        frame: Some(result.frame),
+        frame_revision: Some(0),
+        dirty: false,
+        export: result.topology.unwrap(),
+        tool: Tool3d::Move,
+        ..Default::default()
+    };
+    g.toggle_isolation(&[sleeve]);
+    doc.selection.set([front, sleeve].map(SelItem::Piece));
+    let camera = OrbitCamera {
+        target: g.selected_bounds(&[sleeve]).center(),
+        yaw: 0.,
+        pitch: 0.,
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+    let start = rect.center() + egui::vec2(50., 0.);
+    let end = start + egui::vec2(40., 0.);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let mut frame = |events, doc: &mut oxy_doc::Document| {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(rect),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+                g.placement_input(&response, &camera, rect, doc).unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        g.placement.is_some()
+    };
+    frame(vec![], &mut doc);
+    for cancel in [true, false] {
+        frame(
+            vec![Event::PointerMoved(start), button(start, true)],
+            &mut doc,
+        );
+        assert!(frame(vec![Event::PointerMoved(end)], &mut doc));
+        assert_eq!(doc.pattern(), &original);
+        if cancel {
+            assert!(!frame(
+                vec![Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default()
+                }],
+                &mut doc
+            ));
+        }
+        assert!(!frame(vec![button(end, false)], &mut doc));
+        assert_eq!(doc.pattern() == &original, cancel);
+    }
+    assert_eq!(doc.pattern().piece(front), original.piece(front));
+    assert_ne!(doc.pattern().piece(sleeve), original.piece(sleeve));
+    doc.undo().unwrap();
+    assert_eq!(doc.pattern(), &original);
+}

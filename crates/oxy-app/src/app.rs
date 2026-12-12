@@ -553,8 +553,9 @@ impl OxyApp {
                             );
                         }
                         Workspace::Simulate => {
-                            for t in [Tool3d::Grab, Tool3d::Pin] {
-                                if theme::chip(ui, t.label(), self.garment.tool == t, true).clicked() {
+                            for t in [Tool3d::Grab, Tool3d::Pin, Tool3d::Move, Tool3d::Rotate] {
+                                let enabled = !self.garment.running || matches!(t, Tool3d::Grab | Tool3d::Pin);
+                                if theme::chip(ui, t.label(), self.garment.tool == t, enabled).clicked() {
                                     self.garment.tool = t;
                                 }
                             }
@@ -563,6 +564,7 @@ impl OxyApp {
                                 Tool3d::Grab => {
                                     "Click to select · drag cloth while playing · drag empty space to orbit"
                                 }
+                                Tool3d::Move | Tool3d::Rotate => "Drag an axis to place · Esc cancels · placement resets the edited drape and pins",
                                 Tool3d::Pin => "Click cloth in 3D to pin or unpin it",
                             };
                             ui.add(
@@ -957,6 +959,8 @@ impl OxyApp {
             self.status = msg;
         }
         self.garment
+            .preview_placement(self.doc.pattern(), &mut self.gpu.viewport, &rs.queue);
+        self.garment
             .highlight(&mut self.gpu.viewport, &self.doc.selection);
     }
 
@@ -968,7 +972,15 @@ impl OxyApp {
         // The garment takes the drag when it grabs cloth; otherwise navigate:
         // left-drag orbit, right/middle or Shift+left drag pan, scroll zoom.
         let press = ui.input(|i| i.pointer.press_origin());
-        if response.clicked()
+        let placing = self
+            .garment
+            .placement_input(&response, &self.camera3d, rect, &mut self.doc)
+            .unwrap_or_else(|err| {
+                self.status = err.to_string();
+                true
+            });
+        if !placing
+            && response.clicked()
             && self.garment.can_select()
             && let Some(pos) = response.interact_pointer_pos()
         {
@@ -984,12 +996,12 @@ impl OxyApp {
         let panning = response.dragged_by(egui::PointerButton::Secondary)
             || response.dragged_by(egui::PointerButton::Middle)
             || (shift && response.dragged_by(egui::PointerButton::Primary));
-        if panning {
+        if panning && !placing {
             self.camera3d.pan(delta.x, delta.y, rect.height() * ppp);
-        } else if response.dragged_by(egui::PointerButton::Primary) && !used {
+        } else if response.dragged_by(egui::PointerButton::Primary) && !used && !placing {
             self.camera3d.orbit(-delta.x * 0.008, delta.y * 0.008);
         }
-        if response.hovered() {
+        if response.hovered() && !placing {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 self.camera3d.zoom((-scroll * 0.002).exp());
@@ -1016,6 +1028,8 @@ impl OxyApp {
         let painter = ui.painter().with_clip_rect(rect);
         theme::paint_vignette(&painter, rect);
         self.garment.overlay(&painter, &self.camera3d, rect);
+        self.garment
+            .paint_handles(&painter, &self.camera3d, rect, &self.doc);
         let badge = match (self.camera3d.orthographic, self.garment.is_isolated()) {
             (true, true) => "Ortho · isolated",
             (true, false) => "Ortho",
@@ -1336,6 +1350,9 @@ impl eframe::App for OxyApp {
         }
         self.top_bar(ui, &rs);
         self.workspace_bar(ui);
+        if self.garment.running && matches!(self.garment.tool, Tool3d::Move | Tool3d::Rotate) {
+            self.garment.tool = Tool3d::Grab;
+        }
         self.tool_options(ui);
         self.status_bar(ui);
         self.rail(ui);
@@ -1366,6 +1383,7 @@ impl eframe::App for OxyApp {
             )
             .show(ui, |ui| {
                 if self.layout == Layout::Two {
+                    self.garment.cancel_placement();
                     self.canvas_2d(ui, &rs);
                     self.update_garment(&rs);
                 } else {

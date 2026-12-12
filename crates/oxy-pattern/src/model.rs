@@ -3,6 +3,7 @@
 //! Geometry is stored in **piece-local** coordinates (metres, `f64`); a
 //! piece's [`Transform2`] places it on the 2D canvas.
 
+use oxy_math::glam::{DQuat, DVec3};
 use oxy_math::{Curve2, DVec2, Transform2};
 use serde::{Deserialize, Serialize};
 
@@ -141,6 +142,14 @@ pub struct Arrangement {
     /// Format 1.2; written only when non-zero.
     #[serde(skip_serializing_if = "is_zero")]
     pub tilt: f64,
+    /// World orientation applied after wrapping and tilt, about the axis centre.
+    /// Format 1.3. Older projects use the identity quaternion.
+    #[serde(skip_serializing_if = "identity")]
+    pub orientation: DQuat,
+}
+
+fn identity(q: &DQuat) -> bool {
+    *q == DQuat::IDENTITY
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -157,11 +166,28 @@ impl Default for Arrangement {
             axis: DVec2::ZERO,
             wrap: true,
             tilt: 0.0,
+            orientation: DQuat::IDENTITY,
         }
     }
 }
 
 impl Arrangement {
+    fn origin(self) -> DVec3 {
+        DVec3::new(self.axis.x, self.height, self.axis.y)
+    }
+
+    /// Rotate about a shared world pivot, then translate (both in metres).
+    /// A rigid transform preserves the underlying flat or wrapped shape.
+    pub fn transformed(self, pivot: DVec3, rotation: DQuat, translation: DVec3) -> Self {
+        let origin = pivot + rotation * (self.origin() - pivot) + translation;
+        Self {
+            axis: DVec2::new(origin.x, origin.z),
+            height: origin.y,
+            orientation: (rotation * self.orientation).normalize(),
+            ..self
+        }
+    }
+
     /// Map a centred piece point (x right, y up, metres) to 3D `[x, y, z]`.
     pub fn place(&self, q: DVec2) -> [f64; 3] {
         let along = q.x + self.offset;
@@ -174,7 +200,7 @@ impl Arrangement {
         };
         // Relative to the axis centre, then leaned about +Z.
         let (dx, dy) = self.lean(x, q.y);
-        [self.axis.x + dx, self.height + dy, self.axis.y + z]
+        (self.origin() + self.orientation * DVec3::new(dx, dy, z)).to_array()
     }
 
     /// Rotate `(x, y)` by `tilt` about +Z. The axis's downward direction
@@ -192,7 +218,7 @@ impl Arrangement {
             self.angle
         };
         let (nx, ny) = self.lean(phi.sin(), 0.0);
-        [nx, ny, phi.cos()]
+        (self.orientation * DVec3::new(nx, ny, phi.cos())).to_array()
     }
 }
 
@@ -251,6 +277,31 @@ mod tests {
 
     fn close(a: [f64; 3], b: [f64; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    }
+
+    #[test]
+    fn rigid_placement_preserves_tilt_and_surface() {
+        let pivot = DVec3::new(0.4, 0.9, -0.3);
+        let delta = DVec3::new(-0.1, 0.2, 0.3);
+        let rotation = DQuat::from_axis_angle(DVec3::ONE.normalize(), 0.7);
+        for wrap in [true, false] {
+            let a = Arrangement {
+                wrap,
+                tilt: 0.3,
+                offset: 0.1,
+                orientation: DQuat::from_rotation_x(0.4),
+                ..Arrangement::default()
+            };
+            let b = a.transformed(pivot, rotation, delta);
+            for point in [DVec2::ZERO, DVec2::new(0.1, -0.05)] {
+                let expected = pivot + rotation * (DVec3::from(a.place(point)) - pivot) + delta;
+                assert!(close(b.place(point), expected.to_array()));
+            }
+            assert!(close(
+                b.normal(),
+                (rotation * DVec3::from(a.normal())).to_array()
+            ));
+        }
     }
 
     #[test]

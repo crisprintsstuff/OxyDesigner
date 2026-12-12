@@ -87,6 +87,18 @@ coordinate from 0.19999999999999998 m to 0.2 m.
 
 [Selected sleeve](images/shared-selection.png) · [Narrow view](images/shared-selection-narrow.png)
 
+#### Paused placement
+
+1. Select both starter sleeves in Simulate. Drag the green Move handle.
+   Press Escape before release and check both return with no undo entry.
+2. Repeat and release. Undo and redo once each. Both sleeves should move
+   together and the torso should stay put.
+3. Isolate one sleeve, switch to Rotate and drag a ring. Save and reopen
+   the project. Check the sleeve orientation, then start playback and
+   verify Grab is active. Placement resets the edited drape and pins.
+
+[Group move](images/placement-move.png) · [Sleeve rotation](images/placement-rotate.png)
+
 #### View controls and isolation
 
 1. Pin the front and a sleeve. Select the sleeve, press I and Shift+F.

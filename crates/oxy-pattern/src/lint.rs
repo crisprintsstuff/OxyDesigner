@@ -92,6 +92,9 @@ pub fn validate_structure(p: &Pattern) -> Result<(), String> {
         if !(t.rotation.is_finite() && finite(t.translation) && piece.grain_angle.is_finite()) {
             return Err(format!("{id}: non-finite transform or grain"));
         }
+        if !piece.arrangement.orientation.is_normalized() {
+            return Err(format!("{id}: invalid arrangement orientation"));
+        }
         if !(piece.particle_distance > 0.0 && piece.particle_distance.is_finite()) {
             return Err(format!("{id}: particle distance must be positive"));
         }

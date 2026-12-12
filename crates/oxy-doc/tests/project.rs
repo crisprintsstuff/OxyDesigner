@@ -108,22 +108,56 @@ fn ids_continue_after_reload() {
     assert!(reopened.pattern().piece(first).is_none());
 }
 
-/// The JSON layout of pattern.json is a file format: changing it by
-/// accident must fail a test. Run with `UPDATE_GOLDEN=1` to accept an
-/// intentional change (and bump FORMAT_VERSION / add a migration).
+#[test]
+fn placement_is_one_undo_step_and_survives_reload() {
+    use oxy_math::glam::{DQuat, DVec3};
+    let json = std::fs::read_to_string(golden_dir().join("pattern_v1_2.json")).unwrap();
+    let original: Pattern = serde_json::from_str(&json).unwrap();
+    assert_eq!(&original, sample().pattern());
+    let mut doc = Document::new(original.clone());
+    let rotation = DQuat::from_xyzw(0.5, 0.5, 0.5, 0.5);
+    let changes: Vec<_> = original
+        .pieces()
+        .map(|(id, p)| {
+            (
+                id,
+                p.arrangement.transformed(DVec3::ZERO, rotation, DVec3::Y),
+            )
+        })
+        .collect();
+    let mut invalid = changes.clone();
+    invalid[1].1.orientation = DQuat::from_xyzw(0., 0., 0., 0.);
+    assert!(doc.execute(&C::SetArrangements(invalid)).is_err());
+    assert_eq!(doc.pattern(), &original);
+    doc.execute(&C::SetArrangements(changes.clone())).unwrap();
+    let saved = project::read_project(Cursor::new(to_bytes(doc.pattern()))).unwrap();
+    for (id, a) in changes {
+        assert_eq!(saved.piece(id).unwrap().arrangement, a);
+    }
+    doc.undo().unwrap();
+    assert_eq!(doc.pattern(), &original);
+    doc.redo().unwrap();
+    assert_eq!(doc.pattern(), &saved);
+    let a = saved.pieces().next().unwrap().1.arrangement;
+    let golden = golden_dir().join("arrangement_v1_3.json");
+    let output = serde_json::to_string_pretty(&a).unwrap();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &output).unwrap();
+    }
+    assert_eq!(output, std::fs::read_to_string(golden).unwrap());
+}
+
+/// Identity orientation keeps the 1.2 JSON layout byte-for-byte.
 #[test]
 fn pattern_json_matches_golden_file() {
     let bytes = to_bytes(sample().pattern());
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
     let mut json = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("pattern.json").unwrap(), &mut json).unwrap();
-    let path = golden_dir().join("pattern_v1_2.json");
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
-        std::fs::write(&path, &json).unwrap();
-    }
-    let expected =
-        std::fs::read_to_string(&path).expect("golden file missing; run with UPDATE_GOLDEN=1");
-    assert_eq!(json, expected, "pattern.json format changed");
+    assert_eq!(
+        json,
+        std::fs::read_to_string(golden_dir().join("pattern_v1_2.json")).unwrap()
+    );
 }
 
 /// Format 1.0 had no arrangement or fabric; its pattern.json still reads,

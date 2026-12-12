@@ -8,6 +8,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Paused Move and Rotate handles for single panels and groups in Simulate.
+  Each drag is undoable. Project format 1.3 saves the panel orientation.
 - Split and single-pane layouts, selection framing, 3D isolation, orthographic
   views, cloth wireframe, face colours and adjustable avatar opacity.
 - Shared panel selection across the 3D view, 2D patterns and piece list.
