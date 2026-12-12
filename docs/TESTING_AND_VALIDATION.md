@@ -87,6 +87,27 @@ coordinate from 0.19999999999999998 m to 0.2 m.
 
 [Selected sleeve](images/shared-selection.png) · [Narrow view](images/shared-selection-narrow.png)
 
+#### Seam inspection
+
+1. Select Left sleeve on the starter shirt. In Sewing, choose Inspect and
+   click the curved cap in 2D. Verify the Front + Back to Left sleeve row,
+   both armholes and the cap. Click the closing seam in 3D, then select
+   the armhole from the list. Confirm the sleeve selection remains intact.
+2. Isolate the sleeve with I, frame with Shift+F and maximize 3D. Reverse
+   the seam. The cap arrow changes direction. Undo, then switch to Simulate,
+   move the sleeve and undo. Restore visibility and Split. Check both
+   camera targets and the particle and seam counts.
+3. Return to Inspect and play. Check that the lines follow the drape.
+   At 800 × 500 check the Inspect and Sew controls remain accessible.
+
+[Split inspection](images/seam-split.png) · [Isolated sleeve](images/seam-isolated.png)
+
+Run `cargo test -p oxy-app --bin oxydesigner seam_inspection -- --nocapture`.
+On Linux the starter shirt retained 3,110 particles, 319 seam links and
+zero pins through selection and isolation. A run of 1,000 CPU picks at the
+sleeve cap averaged 6.7 µs per pick in the optimized test profile. This
+measures projection and hit testing only and is a local reference.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

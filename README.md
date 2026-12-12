@@ -75,6 +75,14 @@ also works from the piece list or the 2D Select tool. Shift-click or
 Ctrl-click (Command-click on macOS) toggles a piece. Click empty space
 to clear. **Pin** clicks only change pins. Leaving Simulate restores Grab.
 
+**Inspect a seam** — In **Sewing**, choose **Inspect** and click a coloured
+line in either view, or select a row in the Seams list. The start dot and
+white arrow on each segment show how the two sides sew together. The status
+bar reports the clicked range as a percentage of the pattern edge. The 3D
+lines show through the garment and avatar. Isolate a panel or use the list
+when lines overlap. Click empty space to clear the seam. Choose **Sew** to
+create stitches again.
+
 **Place panels** — Pause in **Simulate**, select one or more panels and
 choose **Move** or **Rotate**. Drag a handle along a world axis or around
 the shared centre (red X, green Y, blue Z). Orbit to reveal an edge-on

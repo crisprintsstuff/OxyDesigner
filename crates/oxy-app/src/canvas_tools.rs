@@ -213,7 +213,9 @@ pub struct ToolState {
     hover_edge: Option<EdgeId>,
     /// Seam being picked by the sew tool.
     pub sew: SewDraft,
-    /// Seam highlighted in the inspector.
+    /// Pick existing seams without starting a sewing draft.
+    pub inspect_seams: bool,
+    /// Seam highlighted in both panes and the inspector.
     pub selected_seam: Option<SeamId>,
     cursor_world: DVec2,
 }
@@ -230,6 +232,7 @@ impl Default for ToolState {
             hover: None,
             hover_edge: None,
             sew: SewDraft::default(),
+            inspect_seams: false,
             selected_seam: None,
             cursor_world: DVec2::ZERO,
         }
@@ -238,6 +241,7 @@ impl Default for ToolState {
 
 impl ToolState {
     pub fn set_kind(&mut self, kind: ToolKind) {
+        self.inspect_seams = false;
         self.kind = kind;
         self.cancel();
     }
@@ -320,6 +324,22 @@ pub const SEAM_COLORS: [Color32; 6] = [
 ];
 
 impl OxyApp {
+    pub(crate) fn inspect_hit(&mut self, hit: Option<crate::garment::seams::SeamHit>) {
+        self.tools.selected_seam = hit.map(|h| h.seam);
+        self.status = hit.map_or_else(
+            || "No seam selected".into(),
+            |h| {
+                let seg = h.segment;
+                format!(
+                    "{} · {:.1}% → {:.1}% along edge",
+                    seg.edge,
+                    seg.u0 * 100.,
+                    seg.u1 * 100.
+                )
+            },
+        );
+    }
+
     fn snap_settings(&self, view: &View) -> SnapSettings {
         SnapSettings {
             radius: view.world_len(8.0),
@@ -381,6 +401,16 @@ impl OxyApp {
             self.tools.hover_edge = None;
             return;
         };
+        if self.tools.inspect_seams {
+            if response.clicked() {
+                self.inspect_hit(crate::garment::seams::pick(
+                    self.doc.pattern(),
+                    pos,
+                    |seg| self.segment_polyline(&seg, view),
+                ));
+            }
+            return;
+        }
         let cursor = view.to_world(pos);
         self.tools.cursor_world = cursor;
         // egui reports a drag only after the pointer has moved a few pixels;
@@ -975,14 +1005,9 @@ impl OxyApp {
         for (i, (id, seam)) in p.seams().enumerate() {
             let selected = self.tools.selected_seam == Some(id);
             let color = SEAM_COLORS[i % SEAM_COLORS.len()];
-            let width = if selected { 4.0 } else { 2.5 };
-            for seg in seam.side_a.iter().chain(&seam.side_b) {
-                let pts = self.segment_polyline(seg, view);
-                painter.add(egui::Shape::line(pts.clone(), Stroke::new(width, color)));
-                // Direction: a small dot where the side starts.
-                if let Some(first) = pts.first() {
-                    painter.circle_filled(*first, width + 0.5, color);
-                }
+            for seg in crate::garment::seams::directed(seam) {
+                let pts = self.segment_polyline(&seg, view);
+                crate::garment::seams::paint_segment(painter, pts, color, selected);
             }
             // Matching marks: always on the selected seam, on all seams while
             // sewing, otherwise none (they would clutter drafting).
@@ -1009,7 +1034,7 @@ impl OxyApp {
             }
         }
         // Sew tool: the hovered edge, and the first side picked so far.
-        if self.tools.kind == ToolKind::Sew {
+        if self.tools.kind == ToolKind::Sew && !self.tools.inspect_seams {
             if let Some(e) = self.tools.hover_edge {
                 let seg = SeamSegment::whole(e);
                 let pts = self.segment_polyline(&seg, view);

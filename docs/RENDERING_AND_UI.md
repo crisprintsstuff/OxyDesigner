@@ -99,6 +99,15 @@ drape builder. Escape or focus loss discards the preview. Release submits
 one `SetArrangements` command. The document stores the resulting origins and
 orientations, so reopening does not depend on the camera or selection.
 
+In Sewing, Inspect uses the seam list's selection independently of panel
+selection. The drape builder shares a sorted map of normalised edge arc
+lengths to particle indices across frames of one topology. Each pane picks
+the nearest drawn seam segment within seven screen points. The 3D overlay
+uses the current particle positions and skips stale frames and isolated-out
+panels. It draws through surfaces so the far side stays inspectable.
+Reversing side B reverses its segment order and swaps each range's ends.
+The selected segments carry start dots and arrows in both panes.
+
 **Further tools**
 
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,

@@ -38,7 +38,7 @@ feature before implementation. Start with the following focused PRs in order.
    handles for one or more pieces. Store arrangement through document
    commands. Coalesce each drag into one undo step. Test cancel, undo,
    redo and save/reload separately from live cloth dragging.
-5. [ ] **Seam inspection (P1.6, P3.2).** Resolve boundary hits to edge and
+5. [x] **[Seam inspection](TESTING_AND_VALIDATION.md#seam-inspection) (P1.6, P3.2).** Resolve boundary hits to edge and
    arc-length range. Highlight both sides with direction marks in 2D and
    3D. Test reversed and many-to-many seams. Reuse these hits in Phase 3.
 
@@ -367,7 +367,8 @@ Conventions for every WP:
       inspector; N:M sewing (Shift-click adds edges to a side);
       [ ] edit seam, 3D sewing
 - [x] Seam rendering in 2D with matching marks; seam length difference in
-      the inspector; [ ] seams in 3D
+      the inspector
+- [x] Inspect directed seam ranges on the 2D pattern and live 3D cloth
 - **AC:** sew a T-shirt (shoulders, sides, sleeves) in < 3 minutes.
 
 ### P3.3 Avatar (4 ew)

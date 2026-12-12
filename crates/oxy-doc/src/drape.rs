@@ -24,6 +24,10 @@ pub struct DrapePiece {
     pub fabric: Fabric,
 }
 
+/// Mesh boundary samples grouped by pattern edge, sorted by normalised
+/// arc length from vertex A. Each entry identifies a world particle.
+pub type BoundaryMap = BTreeMap<EdgeId, Vec<(f64, u32)>>;
+
 /// A world built from a pattern, with the mapping back to pieces.
 #[derive(Debug)]
 pub struct Drape {
@@ -33,6 +37,8 @@ pub struct Drape {
     pub skipped: Vec<(PieceId, String)>,
     /// Seams that were left out (a side on a hidden or unmeshed piece).
     pub skipped_seams: usize,
+    /// Shared across snapshots until the next topology rebuild.
+    pub boundaries: std::sync::Arc<BoundaryMap>,
 }
 
 impl Drape {
@@ -222,6 +228,12 @@ pub fn build(
         pieces,
         skipped,
         skipped_seams,
+        boundaries: std::sync::Arc::new(
+            edge_points
+                .into_iter()
+                .map(|(edge, points)| (edge, points.into_iter().map(|(u, i, _)| (u, i)).collect()))
+                .collect(),
+        ),
     }
 }
 
@@ -283,6 +295,16 @@ mod tests {
             None,
             &BTreeMap::new(),
         );
+        for (edge, samples) in drape.boundaries.iter() {
+            let piece = doc.pattern().edge(*edge).unwrap().piece;
+            assert_eq!(samples.first().unwrap().0, 0.);
+            assert_eq!(samples.last().unwrap().0, 1.);
+            assert!(samples.windows(2).all(|pair| pair[0].0 < pair[1].0));
+            for &(_, particle) in samples {
+                let (panel, _) = drape.locate(particle).unwrap();
+                assert_eq!(drape.pieces[panel].piece, piece);
+            }
+        }
         assert_eq!(drape.pieces.len(), 2);
         assert!(drape.skipped.is_empty());
         assert_eq!(drape.skipped_seams, 0);
