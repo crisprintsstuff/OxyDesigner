@@ -8,7 +8,7 @@
 //! The closest point on a triangle follows the region classification in
 //! Ericson, *Real-Time Collision Detection* (2005), §5.1.5.
 
-use oxy_math::{Aabb3, Vec3};
+use oxy_math::{Aabb3, Ray3, Vec3};
 
 /// Result of a closest-point query.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,6 +184,37 @@ impl TriangleBvh {
         })
     }
 
+    /// Whether a body triangle blocks the ray before `distance_m` metres.
+    pub fn occludes(&self, ray: &Ray3, distance_m: f32) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let mut stack = vec![0];
+        while let Some(index) = stack.pop() {
+            let node = self.nodes[index as usize];
+            if !ray
+                .intersect_aabb(&node.bounds)
+                .is_some_and(|t| t < distance_m)
+            {
+                continue;
+            }
+            if node.count == 0 {
+                stack.extend([node.start, node.start + 1]);
+            } else {
+                for &id in &self.order[node.start as usize..(node.start + node.count) as usize] {
+                    let [a, b, c] = self.tris[id as usize];
+                    if ray
+                        .intersect_triangle(a, b, c)
+                        .is_some_and(|t| t < distance_m)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Closest surface point to `p` no farther than `max_distance`.
     pub fn closest_point(&self, p: Vec3, max_distance: f32) -> Option<Closest> {
         if self.nodes.is_empty() {
@@ -290,6 +321,16 @@ pub fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn occlusion_stops_at_the_panel() {
+        let (points, faces) = cube();
+        let bvh = TriangleBvh::new(&points, &faces);
+        let r = Ray3::new(Vec3::Z * 3.0, Vec3::NEG_Z).unwrap();
+        assert!(!bvh.occludes(&r, 2.0));
+        assert!(bvh.occludes(&r, 2.1));
+        assert!(!TriangleBvh::default().occludes(&r, 4.0));
+    }
 
     fn cube() -> (Vec<Vec3>, Vec<[u32; 3]>) {
         // Unit cube [-1, 1]³ with outward winding.

@@ -385,6 +385,9 @@ impl OxyApp {
 
     pub(crate) fn set_workspace(&mut self, w: Workspace) {
         self.workspace = w;
+        if w != Workspace::Simulate {
+            self.garment.tool = Tool3d::Grab;
+        }
         match w {
             Workspace::Sewing => self.tools.set_kind(ToolKind::Sew),
             _ if self.tools.kind == ToolKind::Sew => self.tools.set_kind(ToolKind::Select),
@@ -486,7 +489,7 @@ impl OxyApp {
                             ui.separator();
                             let hint = match self.garment.tool {
                                 Tool3d::Grab => {
-                                    "Space plays and pauses · drag cloth in 3D while simulating · drag empty space to orbit"
+                                    "Click to select · drag cloth while playing · drag empty space to orbit"
                                 }
                                 Tool3d::Pin => "Click cloth in 3D to pin or unpin it",
                             };
@@ -521,7 +524,7 @@ impl OxyApp {
                         {
                             self.tools.set_kind(t);
                             if t == ToolKind::Sew {
-                                self.workspace = Workspace::Sewing;
+                                self.set_workspace(Workspace::Sewing);
                             }
                         }
                     }
@@ -832,6 +835,16 @@ impl OxyApp {
         // The garment takes the drag when it grabs cloth; otherwise navigate:
         // left-drag orbit, right/middle or Shift+left drag pan, scroll zoom.
         let press = ui.input(|i| i.pointer.press_origin());
+        if response.clicked()
+            && self.garment.can_select()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let piece = self.garment.panel_at(&self.camera3d, rect, pos);
+            self.doc.select_click(
+                piece.map(SelItem::Piece),
+                ui.input(|i| i.modifiers.shift || i.modifiers.command),
+            );
+        }
         let used = self.garment.pointer(&response, &self.camera3d, rect, press);
         let shift = ui.input(|i| i.modifiers.shift);
         let delta = response.drag_delta() * ppp;
@@ -863,6 +876,8 @@ impl OxyApp {
         ) {
             self.status = msg;
         }
+        self.garment
+            .highlight(&mut self.gpu.viewport, &self.doc.selection);
         self.gpu.pane3d.fit(rs, rect, ppp);
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         self.gpu.viewport.render(
@@ -1048,6 +1063,11 @@ impl OxyApp {
                 // Fabric colour, toned down so outlines and seams stand out.
                 let c = fabric.color.map(|v| v * 0.45 + 0.06);
                 let selected = selection.contains(SelItem::Piece(id));
+                let c = if selected {
+                    std::array::from_fn(|i| c[i] * 0.55 + accent[i] * 0.45)
+                } else {
+                    c
+                };
                 let alpha = if piece.flags.hidden { 0.35 } else { 0.9 };
                 Shape2d {
                     outline: pattern.outline_polygon(id, 2e-4),
@@ -1117,6 +1137,7 @@ impl OxyApp {
                             ("Esc", "Cancel the current tool step"),
                             ("Del", "Delete selected pieces"),
                             (history.as_str(), "Undo / redo"),
+                            ("3D click (Grab)", "Select panel · Shift/Ctrl toggles"),
                             ("3D left-drag", "Orbit, or grab cloth while simulating"),
                             ("3D right/middle-drag", "Pan"),
                             ("2D right/middle-drag", "Pan"),

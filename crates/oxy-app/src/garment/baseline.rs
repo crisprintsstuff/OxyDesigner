@@ -200,3 +200,59 @@ fn shirt_viewport_timing() {
         frame / N
     );
 }
+
+#[test]
+fn panel_hits_follow_mesh_ids_and_reject_stale_or_blocked_clicks() {
+    let doc = sample::t_shirt();
+    let result = simulate(&mut None, build(doc.pattern(), None));
+    let mut garment = Garment {
+        frame: Some(result.frame),
+        frame_revision: Some(result.revision),
+        export: result.topology.unwrap(),
+        ..Garment::default()
+    };
+    // Pick the centroid of a sleeve triangle from just outside its surface.
+    // Both sleeves use the same local coordinates but have distinct IDs.
+    for name in ["Left sleeve", "Right sleeve"] {
+        let id = doc
+            .pattern()
+            .pieces()
+            .find(|(_, p)| p.name == name)
+            .unwrap()
+            .0;
+        let mesh = garment.export.iter().find(|m| m.name == name).unwrap();
+        let [a, b, c] = mesh.triangles[0].map(|i| mesh.positions[i as usize]);
+        let [u, v, w] = mesh.triangles[0].map(|i| mesh.uvs[i as usize]);
+        let normal = (b - a).cross(c - a).normalize();
+        let ray = Ray3::new((a + b + c) / 3.0 + normal * 0.001, -normal).unwrap();
+        let (piece, triangle, local) = garment.panel_hit(&ray).unwrap();
+        assert_eq!((piece, triangle), (id, 0));
+        assert!(local.distance((u + v + w) / 3.0) < 1e-5);
+    }
+
+    // Approach from behind so the second panel, not the first, wins.
+    let ray = Ray3::new(Vec3::new(0.0, 1.2, -2.0), Vec3::Z).unwrap();
+    let (piece, _, _) = garment.panel_hit(&ray).unwrap();
+    assert_eq!(doc.pattern().piece(piece).unwrap().name, "Back");
+    garment.body = Some(TriangleBvh::new(
+        &[
+            Vec3::new(-1., 0., -1.),
+            Vec3::new(1., 0., -1.),
+            Vec3::new(0., 2., -1.),
+        ],
+        &[[0, 1, 2]],
+    ));
+    assert!(garment.panel_hit(&ray).is_none());
+    garment.body = None;
+    garment.tool = Tool3d::Pin;
+    assert!(!garment.can_select());
+    garment.tool = Tool3d::Grab;
+    garment.visible = false;
+    assert!(!garment.can_select());
+    garment.visible = true;
+    garment.running = true;
+    assert!(garment.can_select());
+    garment.invalidate();
+    assert!(!garment.can_select());
+    assert!(garment.panel_hit(&ray).is_none());
+}

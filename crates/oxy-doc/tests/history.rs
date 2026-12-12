@@ -247,3 +247,27 @@ proptest! {
         prop_assert_eq!(doc.pattern(), snapshots.last().unwrap());
     }
 }
+
+#[test]
+fn clicks_share_selection_without_changing_the_pattern() {
+    let mut doc = oxy_doc::sample::t_shirt();
+    let dirty = doc.is_dirty();
+    let ids: Vec<_> = doc
+        .pattern()
+        .pieces()
+        .map(|(id, _)| SelItem::Piece(id))
+        .collect();
+    let (left, right) = (ids[2], ids[3]);
+    doc.drain_events();
+    doc.select_click(Some(left), false);
+    doc.select_click(Some(right), true);
+    assert!(doc.selection.contains(left) && doc.selection.contains(right));
+    doc.select_click(Some(left), true);
+    assert_eq!(doc.selection.iter().collect::<Vec<_>>(), [right]);
+    doc.select_click(None, true);
+    assert!(doc.selection.contains(right));
+    doc.select_click(None, false);
+    assert!(doc.selection.is_empty());
+    assert_eq!(doc.drain_events(), vec![DocEvent::SelectionChanged; 4]);
+    assert_eq!(dirty, doc.is_dirty());
+}

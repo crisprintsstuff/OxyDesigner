@@ -113,13 +113,10 @@ impl OxyApp {
             let selected = self.doc.selection.contains(SelItem::Piece(id));
             let resp = theme::selectable_row(ui, id, Some(swatch), &name, &trailing, selected);
             if resp.clicked() {
-                if ui.input(|i| i.modifiers.shift || i.modifiers.command) {
-                    let mut s = self.doc.selection.clone();
-                    s.toggle(SelItem::Piece(id));
-                    self.doc.select(s.iter());
-                } else {
-                    self.doc.select([SelItem::Piece(id)]);
-                }
+                self.doc.select_click(
+                    Some(SelItem::Piece(id)),
+                    ui.input(|i| i.modifiers.shift || i.modifiers.command),
+                );
             }
         }
     }

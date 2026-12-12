@@ -516,16 +516,7 @@ impl OxyApp {
                 .pattern()
                 .hit_test(cursor, pick)
                 .map(|h| self.sel_item(h));
-            match (item, additive) {
-                (Some(i), true) => {
-                    let mut s = self.doc.selection.clone();
-                    s.toggle(i);
-                    self.doc.select(s.iter());
-                }
-                (Some(i), false) => self.doc.select([i]),
-                (None, false) => self.doc.select([]),
-                (None, true) => {}
-            }
+            self.doc.select_click(item, additive);
         }
 
         if response.drag_started_by(egui::PointerButton::Primary) {

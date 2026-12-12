@@ -74,6 +74,19 @@ coordinate from 0.19999999999999998 m to 0.2 m.
 
 [Normal window](images/editor-simulate.png) · [Narrow window](images/editor-narrow.png)
 
+#### Shared panel selection
+
+1. In Pattern, click each sleeve in 3D. Check the named row, properties,
+   tinted 2D piece and highlighted sleeve agree. Repeat from the list and
+   the 2D Select tool. Shift-click both sleeves and Ctrl-click one to remove it.
+2. Click empty space to clear. Drag to orbit without selecting. Play and
+   drag the shirt hem in Grab. Verify the cloth moves without a selection
+   change. Pin and unpin a different piece without selecting it.
+3. Return to Pattern and check a click selects again. Repeat at 800 × 500,
+   using F over the pattern canvas to reframe after resizing.
+
+[Selected sleeve](images/shared-selection.png) · [Narrow view](images/shared-selection-narrow.png)
+
 The numbered sections below describe the broader validation plan.
 
 ## 1. Test pyramid
