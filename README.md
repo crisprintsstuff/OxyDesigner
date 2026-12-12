@@ -46,7 +46,7 @@ The project name sits beside the workspace tabs. The 3D view and 2D pattern
 canvas share the center, with tools on the left and an inspector on the right.
 
 - **Pattern:** draw and edit pieces; the inspector sets each piece's name,
-  particle distance, grainline, seam allowance, layer, and hidden/frozen
+  particle distance, grainline, seam allowance, layer, and excluded/frozen
   state, and lists pattern checks.
 - **Sewing:** the sew tool (`S`) sews one edge to another: click an edge near
   where the seam starts, then the matching edge near the same end. To sew
@@ -74,6 +74,18 @@ the same piece on the 2D canvas and in the Pattern inspector. Selection
 also works from the piece list or the 2D Select tool. Shift-click or
 Ctrl-click (Command-click on macOS) toggles a piece. Click empty space
 to clear. **Pin** clicks only change pins. Leaving Simulate restores Grab.
+
+**Inspect a panel** — Select a sleeve, press `I` to isolate it in 3D and
+`Shift+F` to frame the selection in the visible panes. Press `I` again to
+restore all panels. Isolation keeps the full simulation and export intact.
+**Exclude** removes a piece and its seams from simulation. **Frozen** holds
+it still with the seams attached.
+
+**View** switches between Split, 3D and 2D while keeping both cameras.
+Choose Front, Side or Back for orthographic inspection, or Perspective to
+return to perspective at the current angle. Toggle cloth wireframe and
+face colours or adjust avatar opacity. Below full opacity you can select
+cloth through the body.
 
 **3D view** — left-drag orbits, right/middle-drag or Shift+drag
 pans, scroll zooms, `F` frames everything. **2D canvas** — a toolbar on the

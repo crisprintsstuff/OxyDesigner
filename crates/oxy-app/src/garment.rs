@@ -67,6 +67,9 @@ pub struct Garment {
     pub settings: SimSettings,
     pub tool: Tool3d,
     pub visible: bool,
+    pub face_colors: bool,
+    pub avatar_alpha: f32,
+    isolated: BTreeSet<PieceId>,
     body: Option<TriangleBvh>,
     /// Particle being dragged and its depth along the view ray.
     grab: Option<(u32, f32)>,
@@ -94,6 +97,9 @@ impl Default for Garment {
             settings: SimSettings::default(),
             tool: Tool3d::Grab,
             visible: true,
+            face_colors: false,
+            avatar_alpha: 1.0,
+            isolated: BTreeSet::new(),
             body: None,
             grab: None,
         }
@@ -331,6 +337,7 @@ impl Garment {
         self.frame = None;
         self.frame_revision = None;
         self.export.clear();
+        self.isolated.clear();
         self.reset();
     }
 
@@ -371,8 +378,13 @@ impl Garment {
             Err(_) => {}
         }
 
-        for handle in &self.handles {
-            viewport.set_visible(*handle, self.visible && self.frame.is_some());
+        for (index, &handle) in self.handles.iter().enumerate() {
+            viewport.set_visible(
+                handle,
+                self.frame
+                    .as_ref()
+                    .is_some_and(|f| self.shown(f.pieces[index])),
+            );
         }
 
         let now = Instant::now();
@@ -431,7 +443,7 @@ impl Garment {
                     triangles: piece.triangles.clone(),
                 };
                 let color = theme::render_rgba(piece.color, 1.0);
-                self.handles.push(viewport.add_mesh(device, &mesh, color));
+                self.handles.push(viewport.add_cloth(device, &mesh, color));
             }
             self.export = topology;
         }
@@ -443,9 +455,67 @@ impl Garment {
             piece.positions = positions;
             piece.normals = normals;
         }
+        self.isolated.retain(|id| result.frame.pieces.contains(id));
         self.frame = Some(result.frame);
         self.frame_revision = Some(result.revision);
         result.message
+    }
+
+    pub fn is_isolated(&self) -> bool {
+        !self.isolated.is_empty()
+    }
+
+    pub fn can_isolate(&self, pieces: &[PieceId]) -> bool {
+        self.visible
+            && self.frame_revision == Some(self.revision)
+            && self
+                .frame
+                .as_ref()
+                .is_some_and(|f| pieces.iter().any(|id| f.pieces.contains(id)))
+    }
+
+    pub fn toggle_isolation(&mut self, pieces: &[PieceId]) {
+        if self.is_isolated() {
+            self.isolated.clear();
+        } else if self.can_isolate(pieces)
+            && let Some(frame) = &self.frame
+        {
+            self.isolated.extend(
+                pieces
+                    .iter()
+                    .copied()
+                    .filter(|id| frame.pieces.contains(id)),
+            );
+        }
+    }
+
+    fn shown(&self, id: PieceId) -> bool {
+        self.visible && (!self.is_isolated() || self.isolated.contains(&id))
+    }
+
+    // The worker appends patches in export order. Keep original particle indices.
+    fn visible_ranges(&self) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        let mut start = 0;
+        self.frame
+            .iter()
+            .flat_map(|f| &f.pieces)
+            .zip(&self.export)
+            .filter_map(move |(&id, mesh)| {
+                let range = start..start + mesh.positions.len();
+                start = range.end;
+                self.shown(id).then_some(range)
+            })
+    }
+
+    pub fn selected_bounds(&self, pieces: &[PieceId]) -> oxy_math::Aabb3 {
+        oxy_math::Aabb3::from_points(
+            self.frame
+                .iter()
+                .flat_map(|f| &f.pieces)
+                .zip(&self.export)
+                .filter(|(id, _)| self.shown(**id) && pieces.contains(id))
+                .flat_map(|(_, m)| m.positions.iter().copied()),
+        )
     }
 
     /// Pick the nearest visible panel, triangle index and point in local pattern metres.
@@ -462,6 +532,9 @@ impl Garment {
             .iter()
             .zip(self.export_pieces()?)
         {
+            if !self.shown(id) {
+                continue;
+            }
             for (index, tri) in mesh.triangles.iter().enumerate() {
                 let [a, b, c] = tri.map(|i| mesh.positions[i as usize]);
                 if let Some((t, weights)) = ray.triangle_hit(a, b, c)
@@ -474,6 +547,7 @@ impl Garment {
             }
         }
         if hit.is_some()
+            && self.avatar_alpha >= 1.0
             && self
                 .body
                 .as_ref()
@@ -511,7 +585,16 @@ impl Garment {
             } else {
                 theme::render_rgba(mesh.color, 1.0)
             };
-            viewport.set_transform_and_color(handle, Mat4::IDENTITY, color);
+            if self.face_colors {
+                let front = if selection.contains(oxy_doc::SelItem::Piece(id)) {
+                    color
+                } else {
+                    theme::render_of(theme::GOOD)
+                };
+                viewport.set_face_colors(handle, front, Some(theme::render_of(theme::WARN)));
+            } else {
+                viewport.set_face_colors(handle, color, None);
+            }
         }
     }
 
@@ -529,11 +612,10 @@ impl Garment {
         let frame = self.frame.as_ref()?;
         let (origin, dir) = view_ray(camera, rect, pos);
         let radius = Self::pick_radius(camera, rect, camera.distance);
-        frame
-            .positions
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &point)| {
+        self.visible_ranges()
+            .flatten()
+            .filter_map(|i| {
+                let point = frame.positions[i];
                 let offset = point - origin;
                 let depth = offset.dot(dir);
                 (depth > 0.0 && (offset - dir * depth).length() <= radius)
@@ -597,11 +679,14 @@ impl Garment {
         let vp = camera.view_projection(rect.width() / rect.height().max(1.0));
         let x = &frame.positions;
         for &i in &frame.pinned {
-            if let Some(s) = project(vp, rect, x[i as usize]) {
+            if self.visible_ranges().any(|r| r.contains(&(i as usize)))
+                && let Some(s) = project(vp, rect, x[i as usize])
+            {
                 painter.circle(s, 3.5, theme::ACCENT, egui::Stroke::new(1.0, theme::CANVAS));
             }
         }
         if let Some((i, _)) = self.grab
+            && self.visible_ranges().any(|r| r.contains(&(i as usize)))
             && let Some(s) = project(vp, rect, x[i as usize])
         {
             painter.circle_stroke(s, 7.0, egui::Stroke::new(1.5, theme::ACCENT));

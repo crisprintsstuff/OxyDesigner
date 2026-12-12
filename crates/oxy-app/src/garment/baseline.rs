@@ -256,3 +256,54 @@ fn panel_hits_follow_mesh_ids_and_reject_stale_or_blocked_clicks() {
     assert!(!garment.can_select());
     assert!(garment.panel_hit(&ray).is_none());
 }
+
+#[test]
+fn isolation_keeps_the_shirt_and_pins_intact() {
+    let doc = sample::t_shirt();
+    let mut state = None;
+    let initial = simulate(&mut state, build(doc.pattern(), None));
+    let d = state.as_ref().unwrap();
+    let front = d.pieces[0].piece;
+    let sleeve = d.pieces[2].piece;
+    let a = particle(d, front, DVec2::ZERO);
+    let b = particle(d, sleeve, DVec2::ZERO);
+    let pinned = simulate(
+        &mut state,
+        Work {
+            pins: vec![PinEdit::Toggle(a), PinEdit::Toggle(b)],
+            ..job()
+        },
+    );
+    let mut g = Garment {
+        frame: Some(pinned.frame),
+        frame_revision: Some(0),
+        dirty: false,
+        export: initial.topology.unwrap(),
+        ..Garment::default()
+    };
+    let ray = Ray3::new(Vec3::new(0., 1.2, 2.), Vec3::NEG_Z).unwrap();
+    assert_eq!(g.panel_hit(&ray).unwrap().0, front);
+    let stats = |g: &Garment| {
+        let f = g.drape().unwrap();
+        (
+            f.particle_count(),
+            f.seam_links,
+            f.pinned.clone(),
+            g.export_pieces().unwrap().len(),
+        )
+    };
+    let before = stats(&g);
+    assert_eq!(before.2.len(), 2);
+    g.toggle_isolation(&[sleeve]);
+    assert!(g.panel_hit(&ray).is_none());
+    assert!(!g.visible_ranges().flatten().any(|i| i == a as usize));
+    assert!(g.visible_ranges().flatten().any(|i| i == b as usize));
+    assert!(g.selected_bounds(&[front]).is_empty());
+    assert!(!g.selected_bounds(&[sleeve]).is_empty());
+    assert_eq!(stats(&g), before);
+    g.toggle_isolation(&[]);
+    assert_eq!(g.panel_hit(&ray).unwrap().0, front);
+    assert_eq!(stats(&g), before);
+    assert!(!g.is_rebuilding());
+    eprintln!("particles, links, pins, exported panels before and after: {before:?}");
+}

@@ -84,7 +84,16 @@ struct LoadedModel {
     triangles: usize,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Layout {
+    #[default]
+    Split,
+    Three,
+    Two,
+}
+
 pub struct OxyApp {
+    layout: Layout,
     pub(crate) egui_ctx: egui::Context,
     pub(crate) files: ProjectUi,
     gpu: Gpu,
@@ -132,6 +141,7 @@ impl OxyApp {
         canvas.grid_major = theme::render_rgba([0.19, 0.23, 0.29], 1.0);
 
         let mut app = Self {
+            layout: Layout::Split,
             egui_ctx: cc.egui_ctx.clone(),
             files: ProjectUi::new(),
             gpu: Gpu {
@@ -322,8 +332,64 @@ impl OxyApp {
     }
 
     fn frame_all(&mut self) {
-        self.camera3d.frame(self.gpu.viewport.bounds());
-        self.frame_canvas();
+        if self.layout != Layout::Two {
+            self.camera3d.frame_in(
+                self.gpu.viewport.bounds(),
+                self.gpu.pane3d.target().aspect(),
+            );
+        }
+        if self.layout != Layout::Three {
+            self.frame_canvas();
+        }
+    }
+
+    fn frame_selection(&mut self) {
+        let pieces = self.doc.selection.pieces();
+        if self.layout != Layout::Two {
+            self.camera3d.frame_in(
+                self.garment.selected_bounds(&pieces),
+                self.gpu.pane3d.target().aspect(),
+            );
+        }
+        if self.layout != Layout::Three {
+            let b = pieces
+                .iter()
+                .map(|&id| self.doc.pattern().piece_bounds(id))
+                .fold(oxy_math::Aabb2::EMPTY, oxy_math::Aabb2::union);
+            let (w, h) = self.gpu.pane2d.target().size();
+            if !b.is_empty() {
+                self.camera2d
+                    .frame(b.min, b.max, DVec2::new(w as f64, h as f64), 40.);
+            }
+        }
+    }
+
+    fn layouts(&mut self, ui: &mut egui::Ui) {
+        for (layout, label) in [
+            (Layout::Split, "Split"),
+            (Layout::Three, "3D"),
+            (Layout::Two, "2D"),
+        ] {
+            if theme::chip(ui, label, self.layout == layout, true).clicked() {
+                self.layout = layout;
+            }
+        }
+    }
+
+    fn isolate_button(&mut self, ui: &mut egui::Ui) {
+        let active = self.garment.is_isolated();
+        let pieces = self.doc.selection.pieces();
+        if theme::chip(
+            ui,
+            if active { "Restore all" } else { "Isolate" },
+            active,
+            active || self.garment.can_isolate(&pieces),
+        )
+        .on_hover_text("Show only selected panels in 3D without changing the simulation (I)")
+        .clicked()
+        {
+            self.garment.toggle_isolation(&pieces);
+        }
     }
 
     // ------------------------------------------------------------------ bars
@@ -374,6 +440,12 @@ impl OxyApp {
                         {
                             self.set_workspace(w);
                         }
+                    }
+                    if ui.available_width() > 430.0 {
+                        ui.separator();
+                        self.layouts(ui);
+                        ui.separator();
+                        self.isolate_button(ui);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         self.trailing_tools(ui);
@@ -695,6 +767,21 @@ impl OxyApp {
             }
         });
         ui.menu_button("View", |ui| {
+            ui.horizontal(|ui| {
+                self.layouts(ui);
+                self.isolate_button(ui);
+            });
+            ui.separator();
+            if ui
+                .add_enabled(
+                    !self.doc.selection.pieces().is_empty(),
+                    egui::Button::new("Frame selection").shortcut_text("Shift+F"),
+                )
+                .clicked()
+            {
+                self.frame_selection();
+                ui.close();
+            }
             if ui
                 .add(egui::Button::new("Frame all").shortcut_text("F"))
                 .clicked()
@@ -702,6 +789,33 @@ impl OxyApp {
                 ui.close();
                 self.frame_all();
             }
+            ui.separator();
+            ui.label("Orthographic");
+            ui.horizontal(|ui| {
+                for (label, yaw) in [
+                    ("Front", 0.0),
+                    ("Side", std::f32::consts::FRAC_PI_2),
+                    ("Back", std::f32::consts::PI),
+                ] {
+                    if ui.button(label).clicked() {
+                        self.camera3d.orthographic = true;
+                        self.camera3d.yaw = yaw;
+                        self.camera3d.pitch = 0.;
+                        ui.close();
+                    }
+                }
+            });
+            if ui.button("Perspective").clicked() {
+                self.camera3d.orthographic = false;
+                ui.close();
+            }
+            ui.separator();
+            ui.checkbox(&mut self.gpu.viewport.wireframe, "Cloth wireframe");
+            ui.checkbox(&mut self.garment.face_colors, "Face colours")
+                .on_hover_text("Front · mint (orange when selected)   Back · gold");
+            ui.add(
+                egui::Slider::new(&mut self.garment.avatar_alpha, 0.0..=1.0).text("Avatar opacity"),
+            );
             ui.checkbox(&mut self.gpu.viewport.show_grid, "Ground grid");
             ui.checkbox(&mut self.mesh_preview.enabled, "Show simulation mesh");
             ui.checkbox(&mut self.garment.visible, "Show garment in 3D");
@@ -827,6 +941,25 @@ impl OxyApp {
 
     // ------------------------------------------------------------------ views
 
+    fn update_garment(&mut self, rs: &egui_wgpu::RenderState) {
+        if let Some(model) = &self.model {
+            let mut color = AVATAR_COLOR;
+            color[3] = self.garment.avatar_alpha;
+            self.gpu.viewport.set_visible(model.handle, color[3] > 0.);
+            self.gpu.viewport.set_face_colors(model.handle, color, None);
+        }
+        if let Some(msg) = self.garment.update(
+            self.doc.pattern(),
+            &mut self.gpu.viewport,
+            &rs.device,
+            &rs.queue,
+        ) {
+            self.status = msg;
+        }
+        self.garment
+            .highlight(&mut self.gpu.viewport, &self.doc.selection);
+    }
+
     fn viewport_3d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -864,20 +997,12 @@ impl OxyApp {
             if !ui.ctx().text_edit_focused()
                 && ui.input(|i| i.key_pressed(egui::Key::F) && i.modifiers.is_none())
             {
-                self.camera3d.frame(self.gpu.viewport.bounds());
+                self.camera3d
+                    .frame_in(self.gpu.viewport.bounds(), rect.aspect_ratio());
             }
         }
 
-        if let Some(msg) = self.garment.update(
-            self.doc.pattern(),
-            &mut self.gpu.viewport,
-            &rs.device,
-            &rs.queue,
-        ) {
-            self.status = msg;
-        }
-        self.garment
-            .highlight(&mut self.gpu.viewport, &self.doc.selection);
+        self.update_garment(rs);
         self.gpu.pane3d.fit(rs, rect, ppp);
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         self.gpu.viewport.render(
@@ -891,7 +1016,13 @@ impl OxyApp {
         let painter = ui.painter().with_clip_rect(rect);
         theme::paint_vignette(&painter, rect);
         self.garment.overlay(&painter, &self.camera3d, rect);
-        theme::view_badge(&painter, rect.left_top() + egui::vec2(10.0, 8.0), "3D");
+        let badge = match (self.camera3d.orthographic, self.garment.is_isolated()) {
+            (true, true) => "Ortho · isolated",
+            (true, false) => "Ortho",
+            (false, true) => "3D · isolated",
+            _ => "3D",
+        };
+        theme::view_badge(&painter, rect.left_top() + egui::vec2(10.0, 8.0), badge);
         if !self.garment.running {
             painter.text(
                 rect.center_bottom() + egui::vec2(0.0, -14.0),
@@ -1134,6 +1265,8 @@ impl OxyApp {
                                 "Select, polygon, rectangle, ellipse, add point, bend, sew",
                             ),
                             ("F", "Frame the view under the cursor"),
+                            ("Shift+F", "Frame selected panels"),
+                            ("I", "Isolate in 3D / restore all"),
                             ("Esc", "Cancel the current tool step"),
                             ("Del", "Delete selected pieces"),
                             (history.as_str(), "Undo / redo"),
@@ -1193,32 +1326,52 @@ impl eframe::App for OxyApp {
             self.garment.running = !self.garment.running;
         }
 
+        if !keyboard_focused {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F)) {
+                self.frame_selection();
+            }
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::I)) {
+                self.garment.toggle_isolation(&self.doc.selection.pieces());
+            }
+        }
         self.top_bar(ui, &rs);
         self.workspace_bar(ui);
         self.tool_options(ui);
         self.status_bar(ui);
         self.rail(ui);
         self.inspector(ui);
-        let view_width = ui.available_width();
-        let min_view_width = (view_width * 0.35).min(220.0);
-        egui::Panel::right("canvas2d")
-            .resizable(true)
-            .default_size(view_width * 0.48)
-            .size_range(min_view_width..=(view_width - min_view_width))
-            .show_separator_line(false)
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::CANVAS)
-                    .inner_margin(Margin::symmetric(3, 6)),
-            )
-            .show(ui, |ui| self.canvas_2d(ui, &rs));
+        if self.layout == Layout::Split {
+            let view_width = ui.available_width();
+            let min_view_width = (view_width * 0.35).min(220.0);
+            egui::Panel::right("canvas2d")
+                .resizable(true)
+                .default_size(view_width * 0.48)
+                .size_range(min_view_width..=(view_width - min_view_width))
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(theme::CANVAS)
+                        .inner_margin(Margin::symmetric(3, 6)),
+                )
+                .show(ui, |ui| self.canvas_2d(ui, &rs));
+        } else if self.layout == Layout::Three {
+            // Document changes still invalidate the drape with the canvas hidden.
+            self.sync_canvas();
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
                     .fill(theme::CANVAS)
                     .inner_margin(Margin::symmetric(3, 6)),
             )
-            .show(ui, |ui| self.viewport_3d(ui, &rs));
+            .show(ui, |ui| {
+                if self.layout == Layout::Two {
+                    self.canvas_2d(ui, &rs);
+                    self.update_garment(&rs);
+                } else {
+                    self.viewport_3d(ui, &rs);
+                }
+            });
 
         let ctx = ui.ctx().clone();
         self.help_window(&ctx);

@@ -87,6 +87,19 @@ coordinate from 0.19999999999999998 m to 0.2 m.
 
 [Selected sleeve](images/shared-selection.png) · [Narrow view](images/shared-selection-narrow.png)
 
+#### View controls and isolation
+
+1. Pin the front and a sleeve. Select the sleeve, press I and Shift+F.
+   Only the sleeve and its pin should remain visible on the body. Restore
+   with I and check the other pin returns. Run `cargo test --workspace
+   --bin oxydesigner isolation_keeps -- --nocapture` to compare counts.
+2. Use View to compare front, side and back, toggle wireframe and face
+   colours, fade the avatar and return to perspective.
+3. Pan and zoom, switch from Split to 3D to 2D and back, and verify both
+   cameras retain their settings. Play in 2D and check the drape advances.
+
+[Isolated sleeve](images/viewport-isolation.png) · [Narrow 3D view](images/viewport-3d-narrow.png)
+
 The numbered sections below describe the broader validation plan.
 
 ## 1. Test pyramid

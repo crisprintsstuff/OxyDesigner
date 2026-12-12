@@ -11,6 +11,8 @@ pub struct OrbitCamera {
     pub pitch: f32,
     /// Vertical field of view, radians.
     pub fov_y: f32,
+    /// Parallel projection with the same scale at the orbit target.
+    pub orthographic: bool,
 }
 
 impl Default for OrbitCamera {
@@ -21,6 +23,7 @@ impl Default for OrbitCamera {
             yaw: 0.35,
             pitch: 0.15,
             fov_y: 35f32.to_radians(),
+            orthographic: false,
         }
     }
 }
@@ -44,7 +47,13 @@ impl OrbitCamera {
     pub fn projection(&self, aspect: f32) -> Mat4 {
         let near = (self.distance * 0.01).max(0.001);
         let far = self.distance * 100.0 + 10.0;
-        Mat4::perspective_rh(self.fov_y, aspect.max(1e-3), near, far)
+        let aspect = aspect.max(1e-3);
+        if self.orthographic {
+            let h = self.distance * (0.5 * self.fov_y).tan();
+            Mat4::orthographic_rh(-h * aspect, h * aspect, -h, h, -far, far)
+        } else {
+            Mat4::perspective_rh(self.fov_y, aspect, near, far)
+        }
     }
 
     pub fn view_projection(&self, aspect: f32) -> Mat4 {
@@ -70,6 +79,29 @@ impl OrbitCamera {
     /// Multiply the distance by `factor` (< 1 zooms in).
     pub fn zoom(&mut self, factor: f32) {
         self.distance = (self.distance * factor).clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE);
+    }
+
+    /// Frame all eight corners, including in a narrow split pane.
+    pub fn frame_in(&mut self, bounds: Aabb3, aspect: f32) {
+        if bounds.is_empty() {
+            return;
+        }
+        self.target = bounds.center();
+        let basis = self.view();
+        let slope = (self.fov_y * 0.5).tan();
+        let r = bounds.size() * 0.5;
+        let mut distance = Self::MIN_DISTANCE;
+        for x in [-r.x, r.x] {
+            for y in [-r.y, r.y] {
+                for z in [-r.z, r.z] {
+                    let v = basis.transform_vector3(Vec3::new(x, y, z));
+                    let depth = if self.orthographic { 0.0 } else { v.z };
+                    distance = distance
+                        .max(depth + (v.x.abs() / aspect.max(0.001)).max(v.y.abs()) / slope);
+                }
+            }
+        }
+        self.distance = (distance * 1.12).clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE);
     }
 
     /// Fit a bounding box in view, keeping the current angles.
@@ -191,6 +223,29 @@ mod tests {
             let p = vp * corner.extend(1.0);
             let ndc = p.truncate() / p.w;
             assert!(ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0, "{ndc}");
+        }
+    }
+
+    #[test]
+    fn frame_selection_fits_narrow_panes_and_ortho_rays_stay_parallel() {
+        let b = Aabb3::new(-Vec3::ONE, Vec3::ONE);
+        for orthographic in [false, true] {
+            let mut c = OrbitCamera {
+                orthographic,
+                ..OrbitCamera::default()
+            };
+            c.frame_in(b, 0.3);
+            let vp = c.view_projection(0.3);
+            for p in [b.min, b.max, Vec3::new(1., 1., -1.)] {
+                let ndc = vp.project_point3(p);
+                assert!(ndc.x.abs() < 1.0 && ndc.y.abs() < 1.0);
+            }
+            if orthographic {
+                let normal = (c.eye() - c.target).normalize();
+                let a = vp.project_point3(Vec3::X);
+                let b = vp.project_point3(Vec3::X + normal);
+                assert!(a.truncate().distance(b.truncate()) < 1e-5);
+            }
         }
     }
 

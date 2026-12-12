@@ -13,6 +13,7 @@ struct Model {
     model: mat4x4<f32>,
     // Linear RGB + alpha.
     color: vec4<f32>,
+    back: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -49,7 +50,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     let v = normalize(globals.eye.xyz - in.world_pos);
     let l = globals.light_dir.xyz;
     let h = normalize(l + v);
-    let base = model.color.rgb;
+    let base = select(model.back.rgb, model.color.rgb, front);
 
     let diffuse = max(dot(n, l), 0.0);
     let spec = pow(max(dot(n, h), 0.0), 48.0) * 0.12;
@@ -60,4 +61,23 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     let color = base * (ambient + diffuse * vec3<f32>(0.95, 0.92, 0.88)) + vec3<f32>(spec + rim);
     return vec4<f32>(color, model.color.a);
+}
+
+// Zero alpha leaves the existing colour untouched under source-over blending.
+@fragment
+fn fs_depth() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
+@fragment
+fn fs_wire() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.025, 0.035, 0.05, 0.78);
+}
+
+@vertex
+fn vs_wire(in: VsIn) -> @builtin(position) vec4<f32> {
+    var p = globals.view_proj * (model.model * vec4<f32>(in.position, 1.0));
+    // A small clip-space offset keeps coplanar edges visible on line lists.
+    p.z -= 0.000002 * p.w;
+    return p;
 }

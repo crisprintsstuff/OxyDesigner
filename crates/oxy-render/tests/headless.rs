@@ -151,3 +151,59 @@ fn updated_vertices_move_the_mesh() {
     let after = draw(&viewport);
     assert!(!differs(pixel(&after, w, w / 2, h / 2), bg));
 }
+
+#[test]
+fn cloth_inspection_and_translucent_body() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let target = ViewTarget::new(&device, 128, 128);
+    let mut v = Viewport3d::new(&device);
+    v.show_grid = false;
+    let mut mesh = oxy_mesh::TriMesh {
+        positions: vec![Vec3::new(-1., -1., 0.), Vec3::new(1., -1., 0.), Vec3::Y],
+        normals: vec![Vec3::Z; 3],
+        triangles: vec![[0, 1, 2]],
+    };
+    let red = [0.9, 0.05, 0.05, 1.];
+    let green = [0.05, 0.9, 0.05, 1.];
+    for p in &mut mesh.positions {
+        p.z = 0.1;
+    }
+    let body = v.add_mesh(&device, &mesh, [0.05, 0.05, 0.9, 0.5]);
+    v.set_visible(body, false);
+    for p in &mut mesh.positions {
+        p.z = 0.;
+    }
+    let cloth = v.add_cloth(&device, &mesh, red);
+    v.set_face_colors(cloth, red, Some(green));
+    let draw = |v: &Viewport3d, yaw| {
+        let cam = OrbitCamera {
+            orthographic: true,
+            target: Vec3::ZERO,
+            yaw,
+            pitch: 0.,
+            ..OrbitCamera::default()
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        v.render(&queue, &mut enc, &target, &cam);
+        queue.submit([enc.finish()]);
+        target.read_pixels(&device, &queue)
+    };
+    let front = draw(&v, 0.);
+    let a = pixel(&front, 128, 64, 64);
+    let b = pixel(&draw(&v, std::f32::consts::PI), 128, 64, 64);
+    assert!(a[0] > a[1] && b[1] > b[0]);
+    v.wireframe = true;
+    assert!(
+        draw(&v, 0.)
+            .iter()
+            .zip(&front)
+            .filter(|(x, y)| differs(**x, **y))
+            .count()
+            > 20
+    );
+    v.set_visible(body, true);
+    let mixed = pixel(&draw(&v, 0.), 128, 64, 64);
+    assert!(mixed[2] > a[2] && mixed[0] > mixed[1]);
+}

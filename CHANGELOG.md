@@ -8,12 +8,16 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Split and single-pane layouts, selection framing, 3D isolation, orthographic
+  views, cloth wireframe, face colours and adjustable avatar opacity.
 - Shared panel selection across the 3D view, 2D patterns and piece list.
   Click a panel in Grab to inspect it, or Shift-click to toggle it.
 - Starter-shirt regression test for sleeve edits and project reloads, plus
   an optional offscreen 3D timing test for Phase 1.
 
 ### Changed
+- The Pattern inspector calls the saved Hidden setting Exclude to clarify
+  that it removes panels from simulation. Existing projects behave as before.
 - Reorganized the roadmap and implementation plan into six phases, starting
   with interactive 3D editing and tracking apparel and digital garment
   workflows separately.

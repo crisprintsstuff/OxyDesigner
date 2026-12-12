@@ -28,7 +28,7 @@ feature before implementation. Start with the following focused PRs in order.
    stale revisions. Update document selection from either pane or object list.
    Highlight the same panel in both views and the inspector. Test left vs
    right sleeve, additive selection, deselection, grab and pin gestures.
-3. [ ] **View controls (P0.3, P0.4, P3.4).** Frame selected panels, switch
+3. [x] **View controls (P0.3, P0.4, P3.4).** Frame selected panels, switch
    between split and maximized views, preserve both cameras and add front,
    side and back orthographic views. Add wireframe, face colours and avatar
    opacity. Keep temporary visibility out of the drape builder. Preserve old
@@ -380,7 +380,7 @@ Conventions for every WP:
 
 ### P3.4 3D interaction (4 ew)
 - [x] Particle picking (CPU ray test), drag while simulating, pin by click,
-      freeze/unfreeze, hide/show pieces, reset to arrangement;
+      freeze, exclude, isolate in 3D, reset to arrangement;
       [ ] ID-buffer picking, box pin
 - [ ] Undo integration for pins & 3D placement handles
 - **AC:** drag is stable (no explosion) at 10× gravity pull.

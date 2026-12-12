@@ -79,6 +79,19 @@ All views use document selection. Display highlights leave fabric data,
 export colours, undo and the drape unchanged. A plain miss clears selection,
 while an additive miss preserves it.
 
+**Inspection controls**
+
+Split and single-pane modes retain both cameras. The hidden canvas still
+processes document changes and the worker continues in 2D-only mode.
+Orthographic presets retain target and zoom. The wireframe draws indexed
+triangle edges from the live cloth vertices. Face colours use mint for
+fronts, orange for selected fronts and gold for backs. A translucent avatar
+uses a depth pass after opaque cloth and allows panel selection through it.
+
+Isolation captures piece IDs until restored. It filters 3D rendering,
+picking and pin markers without changing the document or solver. The saved
+`hidden` flag still means simulation exclusion and is labelled Exclude.
+
 **Further tools**
 
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,
