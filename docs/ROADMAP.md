@@ -29,13 +29,14 @@ Changed panels restart from placement. Isolation affects only the 3D display.
 Exclude removes a panel from simulation. Project format 1.3 saves the pattern, placement and preset IDs,
 but omits the imported body, pins, solver settings and settled drape.
 
-Phase 1 has started. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
+All five Phase 1 workspace items are implemented. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
 covers edits, reload and offscreen timing. Selection now links the
 3D garment, 2D patterns and piece list. Split and single-pane layouts,
 orthographic views, selection framing, wireframe, face colours, avatar
 opacity and temporary isolation are in place. Paused Move and Rotate
-handles place visible panels together in one undo step. Seam inspection
-is next.
+handles place visible panels together in one undo step. [Seam inspection](TESTING_AND_VALIDATION.md#seam-inspection)
+links edge ranges and sewing directions across both views and the seam list.
+Next is Phase 2, starting with the scene data needed to resume a fitting.
 
 ## Delivery sequence
 

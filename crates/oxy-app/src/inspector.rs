@@ -400,7 +400,10 @@ impl OxyApp {
 
     fn seam_properties(&mut self, ui: &mut egui::Ui) {
         if ui
-            .add(egui::Button::new("Sew edges").selected(self.tools.kind == ToolKind::Sew))
+            .add(
+                egui::Button::new("Sew edges")
+                    .selected(self.tools.kind == ToolKind::Sew && !self.tools.inspect_seams),
+            )
             .on_hover_text("Sew tool (S): click an edge, then the edge to sew it to")
             .clicked()
         {
@@ -411,7 +414,7 @@ impl OxyApp {
             .selected_seam
             .filter(|s| self.doc.pattern().seam(*s).is_some())
         else {
-            theme::caption(ui, "Select a seam in the list to inspect it.");
+            theme::caption(ui, "Choose a seam here or use Inspect in either view.");
             return;
         };
         let p = self.doc.pattern();

@@ -20,7 +20,7 @@ fn job() -> Work {
     }
 }
 
-fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Work {
+pub(super) fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Work {
     let body = primitives::placeholder_figure();
     Work {
         rebuild: Some(Rebuild {
@@ -385,4 +385,68 @@ fn paused_drag_respects_isolation_and_escape() {
     assert_ne!(doc.pattern().piece(sleeve), original.piece(sleeve));
     doc.undo().unwrap();
     assert_eq!(doc.pattern(), &original);
+}
+
+#[test]
+fn seam_inspection_tracks_the_drape_and_isolation() {
+    let doc = sample::t_shirt();
+    let p = doc.pattern();
+    let (id, armhole) = p.seams().find(|(_, s)| s.side_a.len() == 2).unwrap();
+    let cap = armhole.side_b[0];
+    let sleeve = p.edge(cap.edge).unwrap().piece;
+    let mut state = None;
+    let result = simulate(&mut state, build(p, None));
+    let mut g = Garment {
+        frame: Some(result.frame),
+        frame_revision: Some(0),
+        dirty: false,
+        export: result.topology.unwrap(),
+        ..Default::default()
+    };
+    let counts = |g: &Garment| {
+        let f = g.drape().unwrap();
+        (f.particle_count(), f.seam_links, f.pinned_count())
+    };
+    let before = counts(&g);
+    let camera = OrbitCamera::default();
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200., 900.));
+    let cap_point = |g: &Garment| {
+        let f = g.drape().unwrap();
+        let points = &f.boundaries[&cap.edge];
+        let index = points[points.len() / 2].1 as usize;
+        project(
+            camera.view_projection(rect.aspect_ratio()),
+            rect,
+            f.positions[index],
+        )
+        .unwrap()
+    };
+    let pos = cap_point(&g);
+    let expected = Some(seams::SeamHit {
+        seam: id,
+        segment: cap,
+    });
+    assert_eq!(g.seam_at(p, &camera, rect, pos), expected);
+    let now = Instant::now();
+    for _ in 0..1000 {
+        std::hint::black_box(g.seam_at(p, &camera, rect, pos));
+    }
+    eprintln!(
+        "{} µs per CPU seam pick (1000 calls)",
+        now.elapsed().as_secs_f64() * 1000.
+    );
+    g.toggle_isolation(&[p.edge(armhole.side_a[0].edge).unwrap().piece]);
+    assert_ne!(g.seam_at(p, &camera, rect, pos), expected);
+    g.toggle_isolation(&[]);
+    g.toggle_isolation(&[sleeve]);
+    assert_eq!(g.seam_at(p, &camera, rect, pos), expected);
+    assert_eq!(counts(&g), before);
+    eprintln!("particles, seam links, pins before and after inspection: {before:?}");
+    g.frame = Some(simulate(&mut state, Work { steps: 12, ..job() }).frame);
+    let moved = cap_point(&g);
+    assert_ne!(moved, pos);
+    assert_eq!(g.seam_at(p, &camera, rect, moved), expected);
+    g.invalidate();
+    assert_eq!(g.seam_at(p, &camera, rect, moved), None);
+    assert!(!doc.history().can_undo());
 }

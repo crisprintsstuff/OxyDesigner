@@ -1,0 +1,236 @@
+//! Both panes pick the same directed ranges that they draw. The inspection
+//! overlay is deliberately see-through so both sides remain visible.
+use super::*;
+use crate::canvas_tools::SEAM_COLORS;
+use egui::{Color32, Painter, Pos2, Rect, Stroke};
+use oxy_pattern::{Seam, SeamId, SeamSegment};
+
+/// Edge interval in normalised rest arc length, oriented for sewing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SeamHit {
+    pub seam: SeamId,
+    pub segment: SeamSegment,
+}
+
+pub(crate) fn directed(seam: &Seam) -> impl Iterator<Item = SeamSegment> + '_ {
+    let b = &seam.side_b;
+    seam.side_a.iter().copied().chain((0..b.len()).map(|i| {
+        if seam.reversed {
+            let s = b[b.len() - 1 - i];
+            SeamSegment {
+                edge: s.edge,
+                u0: s.u1,
+                u1: s.u0,
+            }
+        } else {
+            b[i]
+        }
+    }))
+}
+
+pub(crate) fn pick(
+    pattern: &Pattern,
+    pos: Pos2,
+    line: impl Fn(SeamSegment) -> Vec<Pos2>,
+) -> Option<SeamHit> {
+    let mut best = 7.0;
+    let mut hit = None;
+    for (seam, s) in pattern.seams() {
+        for segment in directed(s) {
+            for pair in line(segment).windows(2) {
+                let d = pair[1] - pair[0];
+                let t = ((pos - pair[0]).dot(d) / d.length_sq().max(1e-8)).clamp(0., 1.);
+                let distance = pos.distance(pair[0] + t * d);
+                if distance < best {
+                    hit = Some(SeamHit { seam, segment });
+                    best = distance;
+                }
+            }
+        }
+    }
+    hit
+}
+
+pub(crate) fn paint_segment(p: &Painter, pts: Vec<Pos2>, color: Color32, selected: bool) {
+    let Some(&start) = pts.first() else { return };
+    if !selected {
+        p.circle_filled(start, 3., color);
+        p.add(egui::Shape::line(pts, Stroke::new(2., color)));
+        return;
+    }
+    p.add(egui::Shape::line(
+        pts.clone(),
+        Stroke::new(7., theme::CANVAS),
+    ));
+    p.add(egui::Shape::line(pts.clone(), Stroke::new(4., color)));
+    p.circle(start, 4., color, Stroke::new(1.5, theme::CANVAS));
+    // Halfway along the projected line, independent of mesh density.
+    let mut along = pts.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>() * 0.5;
+    if along < 3. {
+        return;
+    }
+    let size = along.min(10.);
+    for w in pts.windows(2) {
+        let delta = w[1] - w[0];
+        if along <= delta.length() && delta.length_sq() > 0. {
+            let dir = delta.normalized();
+            let tip = w[0] + dir * (along + size * 0.5);
+            let base = tip - dir * size;
+            let wing = dir.rot90() * size * 0.7;
+            p.add(egui::Shape::convex_polygon(
+                vec![base + wing, tip, base - wing],
+                Color32::WHITE,
+                Stroke::new(1.5, theme::CANVAS),
+            ));
+            break;
+        }
+        along -= delta.length();
+    }
+}
+
+impl Garment {
+    fn seam_line(&self, pattern: &Pattern, vp: Mat4, rect: Rect, seg: SeamSegment) -> Vec<Pos2> {
+        let Some(frame) = &self.frame else {
+            return vec![];
+        };
+        if !pattern.edge(seg.edge).is_some_and(|e| self.shown(e.piece)) {
+            return vec![];
+        }
+        let Some(samples) = frame.boundaries.get(&seg.edge) else {
+            return vec![];
+        };
+        // Meshing mandates a vertex at each seam endpoint. Never connect
+        // disjoint pieces or jump across the camera's near plane.
+        let range = seg.u0.min(seg.u1) - 1e-6..=seg.u0.max(seg.u1) + 1e-6;
+        let mut line = Vec::new();
+        for &(u, i) in samples {
+            if range.contains(&u) {
+                let Some(pos) = project(vp, rect, frame.positions[i as usize]) else {
+                    return vec![];
+                };
+                line.push(pos);
+            }
+        }
+        if seg.u1 < seg.u0 {
+            line.reverse();
+        }
+        line
+    }
+
+    pub fn seam_at(
+        &self,
+        pattern: &Pattern,
+        camera: &OrbitCamera,
+        rect: Rect,
+        pos: Pos2,
+    ) -> Option<SeamHit> {
+        if !self.can_select() {
+            return None;
+        }
+        let vp = camera.view_projection(rect.aspect_ratio());
+        pick(pattern, pos, |seg| self.seam_line(pattern, vp, rect, seg))
+    }
+
+    pub fn paint_seams(
+        &self,
+        painter: &Painter,
+        camera: &OrbitCamera,
+        rect: Rect,
+        pattern: &Pattern,
+        selected: Option<SeamId>,
+        inspect: bool,
+    ) {
+        if !self.can_select() {
+            return;
+        }
+        let vp = camera.view_projection(rect.aspect_ratio());
+        for active in [false, true] {
+            for (i, (id, s)) in pattern.seams().enumerate() {
+                if (selected == Some(id)) != active || (!active && !inspect) {
+                    continue;
+                }
+                for seg in directed(s) {
+                    let line = self.seam_line(pattern, vp, rect, seg);
+                    paint_segment(painter, line, SEAM_COLORS[i % SEAM_COLORS.len()], active);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxy_doc::{PatternCommand, sample};
+
+    #[test]
+    fn reversing_a_many_to_many_seam_reverses_only_the_second_side() {
+        let mut doc = sample::tank_top();
+        let sides: Vec<_> = doc
+            .pattern()
+            .pieces()
+            .map(|(id, _)| {
+                let edges = doc.pattern().piece_edges(id);
+                vec![
+                    SeamSegment {
+                        edge: edges[0],
+                        u0: 0.1,
+                        u1: 0.5,
+                    },
+                    SeamSegment {
+                        edge: edges[4],
+                        u0: 0.5,
+                        u1: 0.9,
+                    },
+                ]
+            })
+            .collect();
+        let (a, b) = (&sides[0], &sides[1]);
+        doc.execute(&PatternCommand::AddSeam {
+            side_a: a.clone(),
+            side_b: b.clone(),
+            reversed: true,
+        })
+        .expect("partial ranges");
+        let p = doc.pattern();
+        let (id, seam) = p.seams().last().expect("added seam");
+        let segments: Vec<_> = directed(seam).collect();
+        assert_eq!(&segments[..2], a);
+        assert_eq!(
+            segments[2],
+            SeamSegment {
+                edge: b[1].edge,
+                u0: 0.9,
+                u1: 0.5
+            }
+        );
+        assert_eq!(
+            segments[3],
+            SeamSegment {
+                edge: b[0].edge,
+                u0: 0.5,
+                u1: 0.1
+            }
+        );
+        let result = simulate(&mut None, baseline::build(p, None));
+        let g = Garment {
+            frame: Some(result.frame),
+            frame_revision: Some(0),
+            ..Default::default()
+        };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(1200., 900.));
+        let camera = OrbitCamera {
+            yaw: 0.,
+            pitch: 0.,
+            ..Default::default()
+        };
+        let line = |seg| g.seam_line(p, camera.view_projection(rect.aspect_ratio()), rect, seg);
+        let hem = line(SeamSegment::whole(a[0].edge));
+        assert!(pick(p, hem[hem.len() * 3 / 4], line).is_none());
+        for segment in segments {
+            let points = line(segment);
+            let hit = pick(p, points[points.len() / 2], line);
+            assert_eq!(hit, Some(SeamHit { seam: id, segment }));
+        }
+    }
+}

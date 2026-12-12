@@ -22,6 +22,7 @@ use oxy_sim::{SimSettings, StepStats};
 use crate::theme;
 
 mod placement;
+pub(crate) mod seams;
 
 const SIM_STEP: f64 = 1.0 / 60.0;
 const MAX_STEPS: usize = 4;
@@ -149,6 +150,7 @@ pub struct DrapeFrame {
     pub sewing: bool,
     // Same order as the exported meshes, including when a panel was skipped.
     pieces: Vec<PieceId>,
+    boundaries: std::sync::Arc<drape::BoundaryMap>,
     positions: Vec<Vec3>,
     pinned: Vec<u32>,
     meshes: Vec<(Vec<Vec3>, Vec<Vec3>)>,
@@ -262,6 +264,7 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
         revision: work.revision,
         topology,
         frame: DrapeFrame {
+            boundaries: d.boundaries.clone(),
             stats: d.world.last_stats(),
             time: d.world.time(),
             seam_links: d.world.seam_link_count(),

@@ -8,6 +8,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Sewing now lets you inspect a seam from either view. Direction arrows
+  follow the selected ranges on the 2D pattern and moving 3D cloth.
 - Paused Move and Rotate handles for single panels and groups in Simulate.
   Each drag is undoable. Project format 1.3 saves the panel orientation.
 - Split and single-pane layouts, selection framing, 3D isolation, orthographic

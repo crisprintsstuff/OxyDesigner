@@ -524,7 +524,18 @@ impl OxyApp {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     match self.workspace {
                         Workspace::Pattern | Workspace::Sewing | Workspace::Fabric => {
-                            ui.label(RichText::new(self.tools.kind.label()).strong().color(TEXT));
+                            if self.workspace == Workspace::Sewing {
+                                for (label, inspect) in [("Inspect", true), ("Sew", false)] {
+                                    let on = self.tools.kind == ToolKind::Sew
+                                        && self.tools.inspect_seams == inspect;
+                                    if theme::chip(ui, label, on, true).clicked() {
+                                        self.tools.set_kind(ToolKind::Sew);
+                                        self.tools.inspect_seams = inspect;
+                                    }
+                                }
+                            } else {
+                                ui.label(RichText::new(self.tools.kind.label()).strong().color(TEXT));
+                            }
                             if theme::chip(ui, "Grid snap", self.tools.grid_snap, true)
                                 .on_hover_text("Snap to the grid (hold Alt to disable all snapping)")
                                 .clicked()
@@ -547,7 +558,11 @@ impl OxyApp {
                             ui.separator();
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(self.tools.kind.hint()).size(11.5).color(TEXT_DIM),
+                                    RichText::new(if self.tools.inspect_seams {
+                                        "Click a seam in either view · arrows show sewing direction · 3D shows through cloth"
+                                    } else {
+                                        self.tools.kind.hint()
+                                    }).size(11.5).color(TEXT_DIM),
                                 )
                                 .truncate(),
                             );
@@ -984,13 +999,23 @@ impl OxyApp {
             && self.garment.can_select()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            let piece = self.garment.panel_at(&self.camera3d, rect, pos);
-            self.doc.select_click(
-                piece.map(SelItem::Piece),
-                ui.input(|i| i.modifiers.shift || i.modifiers.command),
-            );
+            if self.tools.inspect_seams {
+                self.inspect_hit(self.garment.seam_at(
+                    self.doc.pattern(),
+                    &self.camera3d,
+                    rect,
+                    pos,
+                ));
+            } else {
+                let piece = self.garment.panel_at(&self.camera3d, rect, pos);
+                self.doc.select_click(
+                    piece.map(SelItem::Piece),
+                    ui.input(|i| i.modifiers.shift || i.modifiers.command),
+                );
+            }
         }
-        let used = self.garment.pointer(&response, &self.camera3d, rect, press);
+        let used = !self.tools.inspect_seams
+            && self.garment.pointer(&response, &self.camera3d, rect, press);
         let shift = ui.input(|i| i.modifiers.shift);
         let delta = response.drag_delta() * ppp;
         let panning = response.dragged_by(egui::PointerButton::Secondary)
@@ -1028,6 +1053,16 @@ impl OxyApp {
         let painter = ui.painter().with_clip_rect(rect);
         theme::paint_vignette(&painter, rect);
         self.garment.overlay(&painter, &self.camera3d, rect);
+        if self.workspace == Workspace::Sewing {
+            self.garment.paint_seams(
+                &painter,
+                &self.camera3d,
+                rect,
+                self.doc.pattern(),
+                self.tools.selected_seam,
+                self.tools.inspect_seams,
+            );
+        }
         self.garment
             .paint_handles(&painter, &self.camera3d, rect, &self.doc);
         let badge = match (self.camera3d.orthographic, self.garment.is_isolated()) {
