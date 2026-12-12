@@ -29,6 +29,9 @@ Changed panels restart from placement. Hiding a panel excludes it from
 simulation. Project format 1.2 saves the pattern, placement and preset IDs,
 but omits the imported body, pins, solver settings and settled drape.
 
+Phase 1 has started. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
+covers edits, reload and offscreen timing. Shared selection is next.
+
 ## Delivery sequence
 
 The [implementation plan](IMPLEMENTATION_PLAN.md) maps these six phases to

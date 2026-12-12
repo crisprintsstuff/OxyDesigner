@@ -35,3 +35,6 @@ oxy-material.workspace = true
 oxy-sim.workspace = true
 oxy-collision.workspace = true
 png.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

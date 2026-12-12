@@ -1,0 +1,202 @@
+//! Phase 1 starter-shirt checks. Run the worker synchronously so UI scheduling
+//! cannot insert extra simulation steps between a pin, an edit and a rebuild.
+
+use std::io::Cursor;
+
+use super::*;
+use oxy_doc::{PatternCommand, project, sample};
+use oxy_math::DVec2;
+use oxy_mesh::primitives;
+use oxy_render::{ViewTarget, wgpu};
+
+fn job() -> Work {
+    Work {
+        revision: 0,
+        rebuild: None,
+        settings: SimSettings::default(),
+        steps: 0,
+        drag: None,
+        pins: Vec::new(),
+    }
+}
+
+fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Work {
+    let body = primitives::placeholder_figure();
+    Work {
+        rebuild: Some(Rebuild {
+            pattern: pattern.clone(),
+            body: Some(TriangleBvh::new(&body.positions, &body.triangles)),
+            reset_all: changed.is_none(),
+            reset_pieces: changed.unwrap_or_default(),
+        }),
+        ..job()
+    }
+}
+
+fn report(stage: &str, d: &Drape, result: &Completed) {
+    assert_eq!(result.message, None);
+    assert_eq!(d.pieces.len(), 4);
+    assert_eq!(d.skipped_seams, 0);
+    let frame = &result.frame;
+    assert!(frame.seam_links > 0);
+    assert!(frame.positions.iter().all(|p| p.is_finite()));
+    eprintln!(
+        "{stage}: {} particles, {} links, {} pins",
+        frame.particle_count(),
+        frame.seam_links,
+        frame.pinned_count()
+    );
+}
+
+fn particle(d: &Drape, piece: PieceId, local: DVec2) -> u32 {
+    let panel = d.pieces.iter().find(|p| p.piece == piece).unwrap();
+    let (index, _) = panel
+        .mesh
+        .positions
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            a.distance_squared(local)
+                .total_cmp(&b.distance_squared(local))
+        })
+        .unwrap();
+    d.world.patches()[panel.patch].first_particle + index as u32
+}
+
+#[test]
+fn shirt_sleeve_edit_and_reload() {
+    let mut doc = sample::t_shirt();
+    let named = |name| {
+        doc.pattern()
+            .pieces()
+            .find(|(_, p)| p.name == name)
+            .unwrap()
+            .0
+    };
+    let sleeve = named("Left sleeve");
+    let front = named("Front");
+    let hem = doc.pattern().piece(sleeve).unwrap().outline[0].edge;
+    let end = doc.pattern().edge(hem).unwrap().b;
+    let width = doc.pattern().edge_length(hem).unwrap();
+    assert_eq!(doc.pattern().seams().count(), 8);
+
+    let mut state = None;
+    let mut start = build(doc.pattern(), None);
+    start.steps = 12;
+    let first = simulate(&mut state, start);
+    let d = state.as_ref().unwrap();
+    report("initial", d, &first);
+    let pins = vec![
+        PinEdit::Toggle(particle(d, sleeve, DVec2::ZERO)),
+        PinEdit::Toggle(particle(d, front, DVec2::ZERO)),
+    ];
+    let pinned = simulate(&mut state, Work { pins, ..job() });
+    report("pinned", state.as_ref().unwrap(), &pinned);
+    assert_eq!(pinned.frame.pinned_count(), 2);
+    let before = state.as_ref().unwrap().snapshot();
+
+    let change = doc
+        .execute(&PatternCommand::MoveVertices(
+            vec![end],
+            DVec2::new(0.020, 0.0),
+        ))
+        .unwrap();
+    assert_eq!(change.pieces, BTreeSet::from([sleeve]));
+    assert!((doc.pattern().edge_length(hem).unwrap() - width - 0.020).abs() < 1e-9);
+    let edited = simulate(&mut state, build(doc.pattern(), Some(change.pieces)));
+    let d = state.as_ref().unwrap();
+    report("edited", d, &edited);
+    let after = d.snapshot();
+    for (id, positions) in &before {
+        if *id != sleeve {
+            assert_eq!(&after[id], positions, "unaffected panel {id:?}");
+        }
+    }
+    assert!(d.world.is_pinned(particle(d, front, DVec2::ZERO)));
+
+    let mut bytes = Cursor::new(Vec::new());
+    project::write_project(doc.pattern(), &mut bytes).unwrap();
+    bytes.set_position(0);
+    let loaded = project::read_project(bytes).unwrap();
+    assert!(loaded.seams().eq(doc.pattern().seams()));
+    assert!(loaded.pieces().eq(doc.pattern().pieces()));
+    assert!(loaded.edges().eq(doc.pattern().edges()));
+    // JSON parsing can round a coordinate by one ULP (0.18 + 0.02).
+    for (id, v) in doc.pattern().vertices() {
+        let restored = loaded.vertex(id).unwrap();
+        assert_eq!(restored.piece, v.piece);
+        assert_eq!(restored.kind, v.kind);
+        assert!(restored.pos.distance(v.pos) < 1e-12);
+    }
+    let mut fresh = None;
+    let reopened = simulate(&mut fresh, build(&loaded, None));
+    report("reopened", fresh.as_ref().unwrap(), &reopened);
+    assert_eq!(
+        edited.frame.particle_count(),
+        reopened.frame.particle_count()
+    );
+    assert_eq!(edited.frame.seam_links, reopened.frame.seam_links);
+    // Observe current limitations without requiring an edited panel to reset.
+    eprintln!(
+        "edited sleeve matches fresh arrangement: {}",
+        after[&sleeve] == fresh.as_ref().unwrap().snapshot()[&sleeve]
+    );
+}
+
+#[test]
+#[ignore = "manual timing run with a wgpu adapter"]
+fn shirt_viewport_timing() {
+    let doc = sample::t_shirt();
+    let mut state = None;
+    let mut start = build(doc.pattern(), None);
+    start.steps = 120;
+    let initial = simulate(&mut state, start);
+    report("warmup", state.as_ref().unwrap(), &initial);
+
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    eprintln!("adapter: {}", adapter.get_info().name);
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let target = ViewTarget::new(&device, 800, 600);
+    let mut viewport = Viewport3d::new(&device);
+    viewport.add_mesh(
+        &device,
+        &primitives::placeholder_figure(),
+        [0.6, 0.6, 0.6, 1.0],
+    );
+    let mut garment = Garment::default();
+    assert_eq!(
+        garment.apply_result(initial, &mut viewport, &device, &queue),
+        None
+    );
+    let mut camera = OrbitCamera::default();
+    camera.frame(viewport.bounds());
+    let render = |viewport: &mut Viewport3d| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        viewport.render(&queue, &mut encoder, &target, &camera);
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    };
+    render(&mut viewport);
+    let mut step = std::time::Duration::ZERO;
+    let mut frame = std::time::Duration::ZERO;
+    const N: u32 = 30;
+    for _ in 0..N {
+        let t = Instant::now();
+        let next = simulate(&mut state, Work { steps: 1, ..job() });
+        step += t.elapsed();
+        let t = Instant::now();
+        assert_eq!(
+            garment.apply_result(next, &mut viewport, &device, &queue),
+            None
+        );
+        render(&mut viewport);
+        frame += t.elapsed();
+    }
+    eprintln!(
+        "mean worker step incl. snapshot: {:?}, mean 3D upload + render: {:?}",
+        step / N,
+        frame / N
+    );
+}

@@ -13,6 +13,51 @@ Hosted CI also audits dependencies and runs a glTF export validation job.
 On Linux with Vulkan, set `OXY_REQUIRE_GPU=1 WGPU_BACKEND=vulkan` when
 running workspace tests to require a GPU adapter. Mesa's lavapipe works.
 
+### Phase 1 starter-shirt baseline
+
+Run the edit test on any machine. The timing test requires a wgpu adapter.
+
+```sh
+cargo test --workspace --bin oxydesigner shirt_sleeve_edit_and_reload -- --nocapture
+cargo test --workspace --bin oxydesigner shirt_viewport_timing -- --ignored --nocapture
+```
+
+The edit test runs the worker synchronously with default settings, the
+placeholder and 12 fixed steps. Pin the left cuff and front, extend the
+cuff's right endpoint by 20 mm in local X, then rebuild without stepping.
+Serialize to an in-memory `.oxy` and load into a fresh simulation. All four
+pieces and eight seams must survive. Unchanged panels must keep their exact
+positions and the front pin through the edit. Compare particle and seam-link
+counts across reload. Report sleeve reset and pin loss as observations so
+Phase 2 can improve them.
+
+The timing test warms up for 120 steps and one render, then averages 30
+samples. Each sample runs one 1/60 s worker step including the frame snapshot,
+then uploads and renders the shirt and body at 800 × 600 and waits for GPU
+completion. The timings exclude the 2D pane, GUI and presentation. Keep the
+two costs separate since the interactive editor overlaps them. Record CPU,
+adapter, build profile and settings when comparing runs. Hardware timings
+are diagnostic and have no pass threshold.
+
+#### Initial observations
+
+Linux x86-64, Xeon Platinum 8573C, SwiftShader Vulkan software rendering,
+workspace test profile with debug symbols disabled, default simulation settings.
+The first manual run averaged 45.4 ms per worker step including snapshot and
+104.7 ms per offscreen upload and render. These are software renderer results.
+
+| Stage | Particles | Seam links | Pins |
+|---|---:|---:|---:|
+| Initial | 3,110 | 319 | 0 |
+| Pinned | 3,110 | 319 | 2 |
+| Cuff widened | 3,114 | 319 | 1 |
+| Reopened | 3,114 | 319 | 0 |
+
+The edited sleeve returned to its initial arrangement for the new shape.
+The front pin survived the edit and disappeared on reload. Vertex positions
+are compared within 1e-12 m because the JSON reader rounded the edited
+coordinate from 0.19999999999999998 m to 0.2 m.
+
 ### Desktop smoke test
 
 1. Start the editor and press Space to drape the starter T-shirt. Save a copy
