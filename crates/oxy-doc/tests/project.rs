@@ -442,3 +442,109 @@ fn authored_scene_is_undoable_and_in_recovery_copies() {
         assert!(!reopened.is_dirty());
     }
 }
+
+#[test]
+fn fitting_cache_is_optional_and_bound_to_the_authored_scene() {
+    use oxy_doc::{drape, snapshot::Snapshot};
+    use oxy_math::Vec3;
+    use oxy_pattern::{Avatar, Pin, Simulation};
+    let mut doc = Document::default();
+    doc.execute(&C::CreateRectangle {
+        name: "Swatch".into(),
+        size: v(0.04, 0.04),
+        transform: Transform2::IDENTITY,
+    })
+    .unwrap();
+    let piece = doc.pattern().pieces().next().unwrap().0;
+    doc.execute(&C::SetAvatar(Some(
+        Avatar {
+            name: "Triangle".into(),
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+            triangles: vec![[0, 1, 2]],
+        }
+        .into(),
+    )))
+    .unwrap();
+    let build = |p: &Pattern| {
+        let body = p
+            .scene()
+            .avatar
+            .as_ref()
+            .map(|a| oxy_collision::TriangleBvh::new(&a.positions, &a.triangles));
+        drape::build(p, drape::settings(p), body, &Default::default())
+    };
+    let pin = Pin {
+        piece,
+        local: v(0., 0.),
+        target: Vec3::Y,
+    };
+    doc.execute(&C::SetPins(vec![pin])).unwrap();
+    let d = build(doc.pattern());
+    let snap = Snapshot::capture(doc.pattern(), &d).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fitting.oxy");
+    doc.save_fitting(&path, Some(&snap)).unwrap();
+    let mut recovered = Document::recover(&path).unwrap();
+    assert!(recovered.is_dirty() && recovered.path().is_none());
+    assert_eq!(recovered.pattern(), doc.pattern());
+    assert!(
+        recovered
+            .take_snapshot()
+            .unwrap()
+            .restore(doc.pattern(), &mut build(doc.pattern()))
+    );
+    assert!(recovered.take_snapshot().is_none());
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let manifest = std::io::read_to_string(archive.by_name("manifest.json").unwrap()).unwrap();
+    assert!(manifest.contains("sim/state.bin"));
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut archive.by_name("sim/state.bin").unwrap(), &mut raw).unwrap();
+    let golden = golden_dir().join("state_v1_5.bin");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &raw).unwrap();
+    }
+    assert_eq!(raw, std::fs::read(golden).unwrap());
+    let mut nan = raw.clone();
+    nan[20..24].copy_from_slice(&f32::NAN.to_le_bytes());
+    let mut wrong_mesh = raw.clone();
+    wrong_mesh[8] ^= 1;
+    for bad in [None, Some(vec![0; 9]), Some(nan), Some(wrong_mesh)] {
+        let mut buf = Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        for name in ["manifest.json", "pattern.json"] {
+            zip.raw_copy_file(archive.by_name(name).unwrap()).unwrap();
+        }
+        if let Some(bytes) = bad {
+            zip.start_file("sim/state.bin", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        let (p, cache) = project::read_fitting(Cursor::new(buf.into_inner())).unwrap();
+        assert_eq!(&p, doc.pattern());
+        let mut fresh = build(&p);
+        let initial = fresh.snapshot();
+        assert!(!cache.unwrap().restore(&p, &mut fresh));
+        assert_eq!(fresh.snapshot(), initial);
+        assert_eq!(fresh.world.pinned_count(), 1);
+    }
+    for edit in [
+        C::SetAvatar(None),
+        C::SetSimulation(Simulation {
+            gravity: false,
+            ..Default::default()
+        }),
+        C::SetParticleDistance(piece, 0.01),
+    ] {
+        doc.execute(&edit).unwrap();
+        let p = doc.pattern();
+        assert!(!snap.restore(p, &mut build(p)));
+        let mut bytes = Cursor::new(Vec::new());
+        project::write_fitting(p, Some(&snap), &mut bytes).unwrap();
+        let (loaded, cache) = project::read_fitting(Cursor::new(bytes.into_inner())).unwrap();
+        assert_eq!(loaded.scene().pins, vec![pin]);
+        assert!(cache.is_none());
+        doc.undo().unwrap();
+    }
+}

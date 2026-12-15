@@ -43,7 +43,8 @@ egui-wgpu = "0.37"
 rfd = "0.18"
 png = "0.18"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+crc32fast = "1"
 directories = "6"
 tempfile = "3"
 tracing = "0.1"

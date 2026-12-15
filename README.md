@@ -137,10 +137,16 @@ mesh file. Import it again to replace the embedded copy. Only share the
 project if you can redistribute that surface. Undo works for avatar changes,
 settings, pin toggles and Clear pins. Reset drape keeps the pins.
 
-Reopening starts the cloth from its arrangement with the saved pins held
-at their world targets. Settled cloth and velocity are still temporary.
-Older builds discard the new fitting data on save. The CLI uses the project
-body and controls unless overridden with `--avatar` or `--no-self-collision`.
+Pause and press `Ctrl+S` to keep the current drape, even if you only ran
+the simulation. Playback alone leaves the project marked clean. Look for
+**with fitting** in the save confirmation. If it says **from arrangement**,
+wait for the mesh to finish rebuilding and save again.
+
+Reopening restores the saved shape, motion and sewing progress. Press Space
+to continue. A missing, damaged or outdated snapshot starts from arrangement
+with the project pins. Older builds discard snapshots on save. The CLI
+resumes the fitting unless you pass `--avatar` or `--no-self-collision` to
+start from arrangement with an override.
 
 ## Working with the Oxy suite
 

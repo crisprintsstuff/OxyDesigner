@@ -1,4 +1,4 @@
-//! Authored fitting data. Solver indices and live cloth are never serialized.
+//! Authored fitting data. Solver state lives outside the pattern.
 use crate::{Pattern, PieceId};
 use oxy_math::{DVec2, Vec3};
 use serde::{Deserialize, Serialize};

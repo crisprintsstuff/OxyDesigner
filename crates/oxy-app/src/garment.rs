@@ -12,6 +12,7 @@ use std::time::Instant;
 use eframe::egui;
 use oxy_collision::TriangleBvh;
 use oxy_doc::drape::{self, Drape};
+use oxy_doc::snapshot::Snapshot;
 use oxy_io::obj_export::ExportPiece;
 use oxy_math::{Mat4, Ray3, Vec2, Vec3, Vec4};
 use oxy_mesh::TriMesh;
@@ -67,6 +68,8 @@ pub struct Garment {
     was_running: bool,
     drag: Option<(u32, Vec3)>,
     submitted_pins: Vec<Pin>,
+    submitted_body: Option<std::sync::Arc<oxy_pattern::Avatar>>,
+    pending: Option<Snapshot>,
     handles: Vec<MeshHandle>,
     /// The worker needs a new pattern snapshot.
     dirty: bool,
@@ -102,6 +105,8 @@ impl Default for Garment {
             was_running: false,
             drag: None,
             submitted_pins: Vec::new(),
+            submitted_body: None,
+            pending: None,
             handles: Vec::new(),
             dirty: true,
             dirty_pieces: BTreeSet::new(),
@@ -130,6 +135,7 @@ struct Work {
 }
 
 struct Rebuild {
+    snapshot: Option<Snapshot>,
     pattern: Pattern,
     body: Option<TriangleBvh>,
     reset_all: bool,
@@ -168,9 +174,14 @@ struct Completed {
     message: Option<String>,
 }
 
+enum Request {
+    Run(Box<Work>),
+    Capture(Box<Pattern>, mpsc::Sender<Option<Snapshot>>),
+}
+
 #[derive(Debug)]
 struct Worker {
-    jobs: mpsc::Sender<Work>,
+    jobs: mpsc::Sender<Request>,
     results: mpsc::Receiver<Completed>,
 }
 
@@ -180,8 +191,16 @@ impl Worker {
         let (responses, results) = mpsc::channel();
         std::thread::spawn(move || {
             let mut drape = None;
-            while let Ok(work) = requests.recv() {
-                let result = simulate(&mut drape, work);
+            while let Ok(request) = requests.recv() {
+                let work = match request {
+                    Request::Run(work) => work,
+                    Request::Capture(pattern, reply) => {
+                        let _ =
+                            reply.send(drape.as_ref().and_then(|d| Snapshot::capture(&pattern, d)));
+                        continue;
+                    }
+                };
+                let result = simulate(&mut drape, *work);
                 if responses.send(result).is_err() {
                     break;
                 }
@@ -194,7 +213,7 @@ impl Worker {
 fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
     let mut message = None;
     let topology = work.rebuild.map(|job| {
-        let next = match drape.as_ref() {
+        let mut next = match drape.as_ref() {
             Some(old) if !job.reset_all => drape::rebuild(
                 &job.pattern,
                 work.settings,
@@ -204,6 +223,16 @@ fn simulate(drape: &mut Option<Drape>, work: Work) -> Completed {
             ),
             _ => drape::build(&job.pattern, work.settings, job.body, &BTreeMap::new()),
         };
+        if let Some(snapshot) = job.snapshot {
+            message = Some(
+                if snapshot.restore(&job.pattern, &mut next) {
+                    "Restored saved fitting"
+                } else {
+                    "Saved fitting unavailable. Started from arrangement with project pins."
+                }
+                .into(),
+            );
+        }
         if let Some((_, error)) = next.skipped.first() {
             message = Some(format!(
                 "{} piece(s) could not be meshed for simulation: {error}",
@@ -318,7 +347,27 @@ impl Garment {
         self.accumulated = 0.0;
     }
 
-    pub fn replace_project(&mut self) {
+    /// Queue capture after any in-flight batch. Never associate the old
+    /// world's particles with a newer pattern, avatar or set of targets.
+    pub fn capture(&mut self, pattern: &Pattern) -> Option<Snapshot> {
+        if self.submitted_body != pattern.scene().avatar {
+            return None;
+        }
+        // Submit same-frame edits before saving, even with the 3D view hidden.
+        self.submit(pattern, 0);
+        if self.dirty || self.submitted_pins != pattern.scene().pins {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.worker
+            .jobs
+            .send(Request::Capture(Box::new(pattern.clone()), tx))
+            .ok()?;
+        rx.recv().ok()?
+    }
+
+    pub fn replace_project(&mut self, snapshot: Option<Snapshot>) {
+        self.pending = snapshot;
         self.running = false;
         self.frame = None;
         self.frame_revision = None;
@@ -384,11 +433,19 @@ impl Garment {
         self.was_running = self.running;
         let steps = (self.accumulated / SIM_STEP) as usize;
 
+        self.submit(pattern, steps).or(message)
+    }
+
+    fn submit(&mut self, pattern: &Pattern, steps: usize) -> Option<String> {
         let pins = &pattern.scene().pins;
         if !self.in_flight && (self.dirty || steps > 0 || self.submitted_pins != *pins) {
             let changed = !self.dirty && self.submitted_pins != *pins;
             self.submitted_pins.clone_from(pins);
+            if self.dirty {
+                self.submitted_body.clone_from(&pattern.scene().avatar);
+            }
             let rebuild = self.dirty.then(|| Rebuild {
+                snapshot: self.pending.take(),
                 pattern: pattern.clone(),
                 body: self.body.clone(),
                 reset_all: std::mem::take(&mut self.reset_all),
@@ -404,14 +461,14 @@ impl Garment {
                 drag: self.drag,
                 pins: changed.then(|| pins.clone()),
             };
-            if self.worker.jobs.send(work).is_ok() {
+            if self.worker.jobs.send(Request::Run(Box::new(work))).is_ok() {
                 self.in_flight = true;
             } else {
                 self.running = false;
-                message = Some("Simulation worker stopped".into());
+                return Some("Simulation worker stopped".into());
             }
         }
-        message
+        None
     }
 
     fn apply_result(
@@ -727,6 +784,26 @@ mod tests {
     }
 
     #[test]
+    fn capture_waits_for_submitted_work_and_rejects_a_superseded_frame() {
+        let mut doc = oxy_doc::sample::tank_top();
+        let mut garment = Garment::default();
+        let p = doc.pattern();
+        let id = p.pieces().next().unwrap().0;
+        let snapshot = garment.capture(p).unwrap();
+        let mut fresh = drape::build(p, drape::settings(p), None, &BTreeMap::new());
+        assert!(snapshot.restore(p, &mut fresh));
+        let change = doc
+            .execute(&oxy_doc::PatternCommand::SetParticleDistance(id, 0.014))
+            .unwrap();
+        garment.pattern_changed(&change.pieces);
+        assert!(garment.capture(doc.pattern()).is_none());
+        garment.worker.results.recv().unwrap();
+        garment.in_flight = false;
+        let snapshot = garment.capture(doc.pattern()).unwrap();
+        assert!(!snapshot.restore(doc.pattern(), &mut fresh));
+    }
+
+    #[test]
     fn project_switch_invalidates_the_old_worker_frame_and_export() {
         let shirt = oxy_doc::sample::t_shirt();
         let tank = oxy_doc::sample::tank_top();
@@ -735,6 +812,7 @@ mod tests {
         let rebuild = |doc: &oxy_doc::Document, revision, steps| Work {
             revision,
             rebuild: Some(Rebuild {
+                snapshot: None,
                 pattern: doc.pattern().clone(),
                 body: None,
                 reset_all: true,
@@ -755,7 +833,7 @@ mod tests {
         garment.running = true;
         assert!(garment.export_pieces().is_some());
 
-        garment.replace_project();
+        garment.replace_project(None);
         assert!(garment.drape().is_none());
         assert!(garment.export_pieces().is_none());
         assert!(!garment.running);

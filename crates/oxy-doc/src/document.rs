@@ -54,6 +54,7 @@ pub struct Document {
     events: Vec<DocEvent>,
     /// File the document was last opened from or saved to.
     path: Option<PathBuf>,
+    snapshot: Option<crate::snapshot::Snapshot>,
     /// History position when last saved; `None` if that state is unreachable.
     saved_at: Option<usize>,
 }
@@ -73,29 +74,61 @@ impl Document {
             revision: 0,
             events: Vec::new(),
             path: None,
+            snapshot: None,
             saved_at: Some(0),
         }
     }
 
     /// Open a `.oxy` project.
     pub fn open(path: &Path) -> Result<Self, crate::project::ProjectError> {
-        let mut doc = Self::new(crate::project::load_from_path(path)?);
+        let mut doc = Self::recover(path)?;
+        doc.saved_at = Some(0);
         doc.path = Some(path.to_owned());
         Ok(doc)
     }
 
+    /// Open a recovery copy without adopting the autosave path.
+    pub fn recover(path: &Path) -> Result<Self, crate::project::ProjectError> {
+        let (pattern, snapshot) =
+            crate::project::read_fitting(std::io::BufReader::new(std::fs::File::open(path)?))?;
+        let mut doc = Self::new(pattern);
+        doc.snapshot = snapshot;
+        doc.mark_unsaved();
+        Ok(doc)
+    }
+
+    /// Hand the loaded cache to the simulator once, outside undo history.
+    pub fn take_snapshot(&mut self) -> Option<crate::snapshot::Snapshot> {
+        self.snapshot.take()
+    }
+
     /// Save to `path` and remember it as the document's file.
     pub fn save_as(&mut self, path: &Path) -> Result<(), crate::project::ProjectError> {
-        crate::project::save_to_path(&self.pattern, path)?;
+        self.save_copy(path)?;
+        self.remember_save(path);
+        Ok(())
+    }
+
+    /// Save the current fitting and remember the new path on success.
+    pub fn save_fitting(
+        &mut self,
+        path: &Path,
+        snapshot: Option<&crate::snapshot::Snapshot>,
+    ) -> Result<(), crate::project::ProjectError> {
+        crate::project::save_fitting(&self.pattern, snapshot, path)?;
+        self.remember_save(path);
+        Ok(())
+    }
+
+    fn remember_save(&mut self, path: &Path) {
         self.path = Some(path.to_owned());
         self.saved_at = Some(self.history.position());
-        Ok(())
     }
 
     /// Write a copy without changing the document's file or saved state
     /// (autosave / crash recovery).
     pub fn save_copy(&self, path: &Path) -> Result<(), crate::project::ProjectError> {
-        crate::project::save_to_path(&self.pattern, path)
+        crate::project::save_fitting(&self.pattern, self.snapshot.as_ref(), path)
     }
 
     /// Treat the current state as unsaved (e.g. after crash recovery).

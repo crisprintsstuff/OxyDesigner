@@ -97,6 +97,26 @@ unbound pins*. The valid pin should stay fixed. Undo restores the warning.
 
 ![Unbound pin warning in Simulate](images/pin-repair.png)
 
+### Phase 2 snapshot restore
+
+Run `cargo test -p oxy-app --bin oxydesigner fitting_survives` and
+`cargo test -p oxy-doc --test project fitting_cache`. The M2 test pins a
+cuff after 60 steps, widens it by 20 mm, changes spacing to 14 mm, undoes
+and redoes, then opens the archive in a fresh worker state. Check positions,
+velocities, seam lengths, clocks and one more step against the live world.
+
+In a 30-step Linux comparison after the edit, both runs measured 0.175 mm
+maximum seam gap, 1.849% mean absolute triangle edge strain and zero vertices
+inside the torso test box. The uninterrupted run averaged 42.71 ms per step
+and the restored run 40.64 ms. These are single runs.
+
+Save a paused fitting with an embedded body. Quit, reopen and verify the
+pose, pin count and time before resuming. Remove or truncate only
+`sim/state.bin` in a copy and reopen. Verify the original pattern, controls,
+body and pin targets survive and the cloth starts from arrangement.
+Repeat recovery using a copy in the recovery directory. The recovered
+document should be unsaved with no associated path.
+
 ### Desktop smoke test
 
 1. Start the editor and press Space to drape the starter T-shirt. Save a copy

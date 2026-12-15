@@ -27,8 +27,8 @@ sewing, body contact and vertex–face self-contact. Eight fabric presets,
 headless metrics, GLB and OBJ/MTL export and desktop packaging are in place.
 Live pattern edits transfer drape and motion to the new mesh. Explicit
 placement restarts the moved panels. Isolation affects only the 3D display.
-Exclude removes a panel from simulation. Project format 1.4 also saves the
-imported body, pins and simulation controls. Settled cloth is still temporary.
+Exclude removes a panel from simulation. Format 1.5 saves the body, pins,
+simulation controls and an optional snapshot of the draped garment.
 
 All five Phase 1 workspace items are implemented. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
 covers edits, reload and offscreen timing. Selection now links the
@@ -39,7 +39,8 @@ handles place visible panels together in one undo step. [Seam inspection](TESTIN
 links edge ranges and sewing directions across both views and the seam list.
 Phase 2 includes [authored scene data](adr/0009-fitting-scene.md) and
 [live remeshing](TESTING_AND_VALIDATION.md#phase-2-live-remeshing).
-Next is saving and validating optional snapshots to resume a settled fitting.
+[Save and resume](TESTING_AND_VALIDATION.md#phase-2-snapshot-restore) passes
+the M2 cuff workflow. Phase 3 starts with partial seam ranges on curves.
 
 ## Delivery sequence
 

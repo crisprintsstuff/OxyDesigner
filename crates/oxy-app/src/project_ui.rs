@@ -129,8 +129,8 @@ impl OxyApp {
         }
     }
 
-    pub(crate) fn replace_document(&mut self, doc: Document) {
-        self.garment.replace_project();
+    pub(crate) fn replace_document(&mut self, mut doc: Document) {
+        self.garment.replace_project(doc.take_snapshot());
         self.doc = doc;
         self.doc.drain_events();
         self.canvas_dirty = true;
@@ -162,10 +162,17 @@ impl OxyApp {
     }
 
     fn save_to(&mut self, path: &Path) -> bool {
-        match self.doc.save_as(path) {
+        self.sync_canvas();
+        let snapshot = self.garment.capture(self.doc.pattern());
+        match self.doc.save_fitting(path, snapshot.as_ref()) {
             Ok(()) => {
                 remove_recovery();
-                self.status = format!("Saved {}", path.display());
+                let detail = if snapshot.is_some() {
+                    "with fitting"
+                } else {
+                    "from arrangement"
+                };
+                self.status = format!("Saved {} {detail}", path.display());
                 true
             }
             Err(e) => {
@@ -235,9 +242,13 @@ impl OxyApp {
             let _ = std::fs::remove_file(&path);
             return;
         }
+        self.sync_canvas();
+        let snapshot = self.garment.capture(self.doc.pattern());
         let result = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
             .map_err(oxy_doc::project::ProjectError::from)
-            .and_then(|()| self.doc.save_copy(&path));
+            .and_then(|()| {
+                oxy_doc::project::save_fitting(self.doc.pattern(), snapshot.as_ref(), &path)
+            });
         if let Err(e) = result {
             tracing::warn!("autosave to {} failed: {e}", path.display());
         }
@@ -306,10 +317,8 @@ impl OxyApp {
         match choice {
             Some(true) => {
                 self.files.recovery_offer = None;
-                match oxy_doc::project::load_from_path(&path) {
-                    Ok(pattern) => {
-                        let mut doc = Document::new(pattern);
-                        doc.mark_unsaved();
+                match Document::recover(&path) {
+                    Ok(doc) => {
                         self.replace_document(doc);
                         self.status = "Recovered autosaved work — save it to keep it".into();
                     }

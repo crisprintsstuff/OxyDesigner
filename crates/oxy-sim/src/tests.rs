@@ -416,3 +416,22 @@ fn remeshed_motion_respects_frozen_particles() {
             .all(|&x| x == Vec3::ZERO)
     );
 }
+
+#[test]
+fn snapshot_restore_is_atomic_and_respects_authored_pins() {
+    let mut world = ClothWorld::default();
+    world.add_patch(&sheet(|p| p.extend(0.), 2));
+    world.pin_at(0, Vec3::Y);
+    let before = world.positions().to_vec();
+    let x = vec![Vec3::Z; before.len()];
+    let mut v = vec![Vec3::X; before.len()];
+    v[2] = Vec3::NAN;
+    assert!(!world.restore_state(&x, &v, &[], 3., 1.));
+    assert_eq!(world.positions(), before);
+    v[2] = Vec3::ZERO;
+    assert!(world.restore_state(&x, &v, &[], 3., 1.));
+    assert_eq!(world.positions()[0], Vec3::Y);
+    assert_eq!(world.velocities()[0], Vec3::ZERO);
+    assert_eq!(world.velocities()[1], Vec3::X);
+    assert_eq!(world.sewn_for(), 1.);
+}

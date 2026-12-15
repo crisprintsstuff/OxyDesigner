@@ -24,6 +24,7 @@ pub(super) fn build(pattern: &Pattern, changed: Option<BTreeSet<PieceId>>) -> Wo
     let body = primitives::placeholder_figure();
     Work {
         rebuild: Some(Rebuild {
+            snapshot: None,
             pattern: pattern.clone(),
             body: Some(TriangleBvh::new(&body.positions, &body.triangles)),
             reset_all: changed.is_none(),
@@ -158,6 +159,75 @@ fn shirt_sleeve_edit_and_reload() {
     );
     assert_eq!(edited.frame.seam_links, reopened.frame.seam_links);
     assert_ne!(after[&sleeve], fresh.as_ref().unwrap().snapshot()[&sleeve]);
+}
+
+#[test]
+fn fitting_survives_cuff_edit_spacing_undo_redo_and_restart() {
+    let mut doc = sample::t_shirt();
+    let (sleeve, panel) = doc
+        .pattern()
+        .pieces()
+        .find(|(_, p)| p.name == "Left sleeve")
+        .unwrap();
+    let hem = panel.outline[0].edge;
+    let end = doc.pattern().edge(hem).unwrap().b;
+    let mut state = None;
+    let mut work = build(doc.pattern(), None);
+    work.steps = 60;
+    simulate(&mut state, work);
+    let d = state.as_ref().unwrap();
+    let pin = authored_pin(
+        d,
+        particle(d, sleeve, doc.pattern().point_on_edge(hem, 0.5).unwrap()),
+    );
+    doc.execute(&PatternCommand::SetPins(vec![pin])).unwrap();
+    doc.execute(&PatternCommand::MoveVertices(
+        vec![end],
+        DVec2::new(0.020, 0.),
+    ))
+    .unwrap();
+    simulate(&mut state, build(doc.pattern(), Some([sleeve].into())));
+    doc.execute(&PatternCommand::SetParticleDistance(sleeve, 0.014))
+        .unwrap();
+    let mut remesh = |doc: &oxy_doc::Document| {
+        simulate(&mut state, build(doc.pattern(), Some([sleeve].into())));
+    };
+    remesh(&doc);
+    doc.undo().unwrap();
+    remesh(&doc);
+    doc.redo().unwrap();
+    remesh(&doc);
+    let d = state.as_ref().unwrap();
+    let snapshot = Snapshot::capture(doc.pattern(), d).unwrap();
+    let mut bytes = Cursor::new(Vec::new());
+    project::write_fitting(doc.pattern(), Some(&snapshot), &mut bytes).unwrap();
+    bytes.set_position(0);
+    let (pattern, snapshot) = project::read_fitting(bytes).unwrap();
+    assert_eq!(&pattern, doc.pattern());
+    let mut job = build(&pattern, None);
+    job.rebuild.as_mut().unwrap().snapshot = snapshot;
+    let mut fresh = None;
+    let result = simulate(&mut fresh, job);
+    assert_eq!(result.message.as_deref(), Some("Restored saved fitting"));
+    assert_eq!(result.frame.pinned_count(), 1);
+    let restored = &fresh.as_ref().unwrap().world;
+    assert_eq!(restored.positions(), d.world.positions());
+    assert_eq!(restored.velocities(), d.world.velocities());
+    assert_eq!(restored.time(), d.world.time());
+    assert_eq!(restored.sewn_for(), d.world.sewn_for());
+    assert!(
+        restored
+            .seam_state()
+            .map(|(_, r)| r)
+            .eq(d.world.seam_state().map(|(_, r)| r))
+    );
+    let mut a = d.world.clone();
+    let mut b = restored.clone();
+    let before = a.step(1. / 60.);
+    let after = b.step(1. / 60.);
+    assert!(!before.rolled_back && !after.rolled_back);
+    assert_eq!(a.positions(), b.positions());
+    assert_eq!(a.velocities(), b.velocities());
 }
 
 #[test]

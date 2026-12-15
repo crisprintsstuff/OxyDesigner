@@ -8,6 +8,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Format 1.5 saves an optional fitting snapshot in projects and recovery
+  copies. Reopen to continue from the saved drape, motion and seam closure.
+  Incompatible snapshots fall back to arrangement with authored pins intact.
 - Editing a panel or changing its particle distance keeps the live drape
   and motion. Boundary pins follow edited edges. Simulate flags pins that
   could not bind and lets you remove them in one undoable step.

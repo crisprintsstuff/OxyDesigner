@@ -60,11 +60,25 @@ picking. Scene persistence can start once selection references are defined.
   positions and velocities on old rest triangles using edit correspondence.
   Relax new regions, rebind pins and flag lost attachments for repair.
   Keep explicit rearrangement and reset available.
-- [ ] **Restore (P1.3, P2.9).** Validate optional snapshots against mesh,
+- [x] **Restore (P1.3, P2.9).** Validate optional snapshots against mesh,
   body and settings. Test M2 with a changed particle distance, a missing
   body and a corrupt cache. Fall back to authored data without losing pins.
 
 ## Phase 3 — Draft, sew and arrange (alpha)
+
+Start with the existing `SeamSegment` fields `edge`, `u0` and `u1`. They
+already store fractions of arc length measured from vertex A.
+
+1. Add an undoable command to change a range while keeping the seam ID.
+   Validate the edge and reject empty or out-of-bounds spans. Remesh both
+   sides and verify the new endpoints appear in the seam links.
+2. Use that command for 2D endpoint drags. Preview the paired lengths and
+   arrows on a curved sleeve cap. Escape cancels and release commits once.
+   Then reuse the same command with 3D boundary picking.
+3. Leave the middle third of a curved seam open. Reverse the pairing, split
+   an edge and undo. Reopen the saved fitting and verify the opening,
+   direction, pin and drape. With the old snapshot substituted, verify that
+   only the cache is rejected. Keep whole-edge and many-to-many tests green.
 
 - [ ] **Partial sewing (P1.6, P2.6, P3.2).** Let users drag endpoints on
   curves in 2D and then 3D through one range command. Preview overlap,
@@ -223,6 +237,7 @@ Conventions for every WP:
 ### P1.3 Project I/O (2 ew) — deps: P1.2
 - [x] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json
 - [x] Embedded avatar surface, settings and pins in pattern.json
+- [x] Optional fitting snapshots, format 1.5 ([ADR-0010](adr/0010-fitting-snapshot.md))
 - [ ] Texture assets in Phase 6
 - [x] Versioning + migration scaffold, golden files
 - [x] Autosave + recovery
