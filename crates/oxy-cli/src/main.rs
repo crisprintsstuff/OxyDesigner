@@ -114,7 +114,7 @@ fn project_settings(doc: &Document, args: &DrapeArgs) -> oxy_sim::SimSettings {
 
 /// Run a drape and return the metrics line.
 fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
-    let doc = match &a.project {
+    let mut doc = match &a.project {
         Some(p) => Document::open(p).with_context(|| format!("opening {}", p.display()))?,
         None => {
             let name = a.sample.as_deref().unwrap_or("tank-top");
@@ -137,6 +137,13 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     let body = TriangleBvh::new(&avatar.positions, &avatar.triangles);
     let settings = project_settings(&doc, a);
     let mut d = drape::build(doc.pattern(), settings, Some(body), &BTreeMap::new());
+    if a.avatar.is_none()
+        && a.self_collision
+        && let Some(snapshot) = doc.take_snapshot()
+        && !snapshot.restore(doc.pattern(), &mut d)
+    {
+        eprintln!("Saved fitting unavailable. Starting from arrangement.");
+    }
     if d.pieces.is_empty() {
         bail!("the pattern has no visible pieces that could be meshed");
     }
@@ -249,6 +256,30 @@ mod tests {
                 assert_eq!(s.substeps, 16);
                 assert_eq!(s.self_collision, enabled && flag.is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn cli_continues_fitting_unless_controls_are_overridden() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("top.oxy");
+        let mut doc = oxy_doc::sample::tank_top();
+        let p = doc.pattern();
+        let mut d = drape::build(p, drape::settings(p), None, &BTreeMap::new());
+        for _ in 0..6 {
+            d.world.step(1. / 60.);
+        }
+        let snap = oxy_doc::snapshot::Snapshot::capture(p, &d).unwrap();
+        doc.save_fitting(&path, Some(&snap)).unwrap();
+        for (self_collision, expected) in [(true, "simulated 0.2 s"), (false, "simulated 0.1 s")] {
+            let line = run_drape(&DrapeArgs {
+                project: Some(path.clone()),
+                seconds: 0.1,
+                self_collision,
+                ..Default::default()
+            })
+            .unwrap();
+            assert!(line.contains(expected), "{line}");
         }
     }
 

@@ -15,6 +15,7 @@ mod history;
 pub mod project;
 pub mod sample;
 mod selection;
+pub mod snapshot;
 
 pub use command::{Command, PatternCommand};
 pub use document::{ChangeSet, DocError, DocEvent, Document};

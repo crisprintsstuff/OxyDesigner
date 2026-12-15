@@ -1997,6 +1997,7 @@ dependencies = [
 name = "oxy-doc"
 version = "0.0.1"
 dependencies = [
+ "crc32fast",
  "oxy-collision",
  "oxy-io",
  "oxy-material",

@@ -1254,7 +1254,7 @@ impl OxyApp {
     }
 
     /// Rebuild canvas shapes when the document or selection changed.
-    fn sync_canvas(&mut self) {
+    pub(crate) fn sync_canvas(&mut self) {
         for event in self.doc.drain_events() {
             match event {
                 DocEvent::PatternChanged(changes) => {

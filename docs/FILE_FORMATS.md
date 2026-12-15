@@ -12,14 +12,14 @@ project.oxy
 ├── materials.json         # fabrics (physical params + render material refs)
 ├── sim/
 │   ├── settings.json      # solver settings
-│   └── state.bin          # optional drape snapshot (positions/velocities, per-piece mesh hash)
+│   └── state.bin          # optional drape snapshot (motion, sewing progress, topology checksum)
 ├── avatars/<id>.glb       # embedded avatar (or external reference)
 ├── textures/<hash>.png    # content-addressed textures
 ├── cache/<clip>.oxc       # optional animation cache (see §3)
 └── thumbnail.png
 ```
 
-**Implemented today (format 1.4):** `manifest.json` and `pattern.json` only.
+Format 1.5 writes `manifest.json`, `pattern.json` and optional `sim/state.bin`.
 The other entries arrive with the phases that need them. Format 1.1 added two
 optional fields to each piece: `arrangement` (its initial 3D placement:
 `angle`, `height`, `radius`, `offset`, `axis`, `wrap`) and `fabric` (a preset
@@ -34,10 +34,10 @@ ignore this rotation and discard it on save.
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 4 },
+  "format_version": { "major": 1, "minor": 5 },
   "app_version": "0.0.1",
   "units": "m",
-  "entries": ["pattern.json"]
+  "entries": ["pattern.json", "sim/state.bin"]
 }
 ```
 
@@ -58,7 +58,26 @@ Format 1.4 adds an optional `scene` in `pattern.json`. See the
 
 Older files use the placeholder, default settings and no pins. Older
 readers drop scene data on save. The 256 MiB uncompressed entry limit
-includes the embedded surface. The project contains no settled snapshot.
+includes the embedded surface.
+
+Format 1.5 adds [an optional fitting cache](adr/0010-fitting-snapshot.md).
+The [binary fixture](../crates/oxy-doc/tests/golden/state_v1_5.bin) uses
+little-endian values in this order.
+
+| Field | Encoding |
+|---|---|
+| Version | Four ASCII bytes `OXS1` |
+| Scene | CRC32 of the current writer's canonical `pattern.json` including body, pins and controls |
+| Topology | CRC32 of ordered piece IDs, rest vertices, triangles and seam pairings |
+| Clocks | Two f32 seconds, total elapsed and time since sewing finished |
+| Motion | N world XYZ positions in metres then N XYZ velocities in m/s, all f32 |
+| Sewing | One f32 remaining distance in metres per seam link |
+
+The rebuilt world supplies particle and link counts. Require exactly
+`20 + 24 × particles + 4 × links` bytes and matching checksums before
+decoding. Reject non-finite or out-of-range fields before applying any
+state. Missing or invalid caches leave the rebuilt project usable. Readers
+through 1.4 ignore the entry and discard it on save.
 
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer
@@ -81,10 +100,8 @@ Rules:
 - Autosave writes a recovery copy every 2 minutes while there are unsaved
   changes, to `<local data dir>/oxydesigner/recovery/autosave.oxy`. The app
   offers it on the next start and deletes it after a save or a clean exit.
-- Binary blobs are little-endian, `bytemuck`-castable arrays with a small
-  header `{ magic: "OXYB", version: u16, dtype: u16, count: u32 }`.
-- Sim state stores a **mesh hash** per piece. If the pattern changed, state is
-  remapped (SIMULATION §9) or discarded.
+- Live mesh transfers use the previous rest mesh (SIMULATION §9). On disk,
+  a topology mismatch invalidates the entire fitting snapshot.
 - Asset files are content-addressed (BLAKE3) for dedup.
 
 Companion formats (same container style, subset of entries):

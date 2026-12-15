@@ -423,6 +423,62 @@ impl ClothWorld {
         }
     }
 
+    /// Seconds since the last seam closed, for restoring the gravity ramp.
+    pub fn sewn_for(&self) -> f32 {
+        self.sewn_for
+    }
+
+    /// Ordered seam links and their remaining closing distances in metres.
+    pub fn seam_state(&self) -> impl Iterator<Item = (&SeamLink, f32)> {
+        self.seams.iter().map(|s| (&s.link, s.rest))
+    }
+
+    /// Resume a freshly built world from positions (m), velocities (m/s),
+    /// seam lengths (m) and clocks (s). Validate before changing any particle.
+    pub fn restore_state(
+        &mut self,
+        x: &[Vec3],
+        v: &[Vec3],
+        rests: &[f32],
+        time: f32,
+        sewn: f32,
+    ) -> bool {
+        if x.len() != self.x.len()
+            || v.len() != self.v.len()
+            || rests.len() != self.seams.len()
+            || !(0.0..=1e8).contains(&time)
+            || !(0.0..=time).contains(&sewn)
+            || rests.iter().any(|r| !(0.0..=1e4).contains(r))
+            || x.iter()
+                .chain(v)
+                .any(|p| !p.is_finite() || p.abs().max_element() > 1e4)
+        {
+            return false;
+        }
+        for i in 0..x.len() {
+            if !self.pinned[i] {
+                self.x[i] = x[i];
+            }
+            self.v[i] = if self.inv_mass[i] > 0. {
+                v[i]
+            } else {
+                Vec3::ZERO
+            };
+        }
+        self.x_prev.clone_from(&self.x);
+        for (s, &rest) in self.seams.iter_mut().zip(rests) {
+            s.rest = rest;
+        }
+        self.time = time;
+        self.sewn_for = sewn;
+        self.last = StepStats {
+            max_seam_gap: self.widest_seam_link().map_or(0., |(_, gap)| gap),
+            max_speed: self.v.iter().map(|v| v.length()).fold(0., f32::max),
+            ..Default::default()
+        };
+        true
+    }
+
     /// Keep elapsed time and the gravity ramp across a live rebuild.
     pub fn resume_clock(&mut self, previous: &Self) {
         self.time = previous.time;
