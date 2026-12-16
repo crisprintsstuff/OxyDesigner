@@ -106,7 +106,14 @@ the nearest drawn seam segment within seven screen points. The 3D overlay
 uses the current particle positions and skips stale frames and isolated-out
 panels. It draws through surfaces so the far side stays inspectable.
 Reversing side B reverses its segment order and swaps each range's ends.
-The selected segments carry start dots and arrows in both panes.
+Inspect draws a filled start and hollow end on each selected segment.
+A primary drag within nine screen points of a handle previews the range
+in both panes. The canvas projects onto the original curve and converts
+its parameter to arc length. The viewport interpolates the nearest projected
+boundary interval. Both use the full edge so a trimmed seam can grow again.
+Properties compares the preview lengths and warns on shared edge intervals.
+Escape drops the preview. Release submits one `SetSeamRange` command and
+invalidates mesh samples on both sides.
 
 **Further tools**
 

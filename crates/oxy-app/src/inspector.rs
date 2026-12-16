@@ -378,6 +378,7 @@ impl OxyApp {
             .seams()
             .map(|(id, s)| {
                 let p = self.doc.pattern();
+                let s = self.tools.preview(id, s);
                 let diff = (p.seam_side_length(&s.side_a) - p.seam_side_length(&s.side_b)).abs();
                 (id, self.seam_name(id), diff)
             })
@@ -418,7 +419,7 @@ impl OxyApp {
             return;
         };
         let p = self.doc.pattern();
-        let Some(seam) = p.seam(id).cloned() else {
+        let Some(seam) = p.seam(id).map(|s| self.tools.preview(id, s).clone()) else {
             return;
         };
         let (la, lb) = (
@@ -441,6 +442,9 @@ impl OxyApp {
                 ui.label(RichText::new(fmt_mm(diff)).color(if diff > 0.005 { WARN } else { TEXT }));
                 ui.end_row();
             });
+        if crate::sewing::overlaps(p, id, &seam) {
+            ui.label(RichText::new("Overlapping stitches on the same edge").color(WARN));
+        }
         if (la - lb).abs() > 0.005 {
             theme::caption(
                 ui,

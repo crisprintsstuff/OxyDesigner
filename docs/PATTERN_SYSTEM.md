@@ -73,6 +73,10 @@ Notes:
   metres; f64 avoids drift through many edits). Converted to `f32` for the solver.
 - Edges are shared between the outline and seams by ID. Seams reference
   **parametric** ranges, so they survive point edits and re-meshing.
+- `SetSeamRange` addresses a seam ID, stored side and segment index.
+  Both ends are fractions of arc length from vertex A. Descending ranges
+  are valid. The edge must still match and the two fractions must be
+  distinct and within [0, 1]. Reverse changes the pairing independently.
 - Splitting an edge (adding a point) rewrites seam segments that covered it.
   This is the job of the `SplitEdge` command, which emits sub-commands so the
   operation undoes atomically.
@@ -100,7 +104,7 @@ Notes:
 | `Pleat` | Generate fold lines + folded tucks from parameters |
 | `CutPiece(line)`, `MergePieces(seam)` | Topology changes |
 | `MirrorPiece` / `UnfoldSymmetric` | Create linked mirrored pieces; symmetric editing |
-| `AddSeam`, `EditSeam`, `ReverseSeam`, `DeleteSeam` | Sewing |
+| `AddSeam`, `SetSeamRange`, `ReverseSeam`, `DeleteSeam` | Sewing |
 | `SetGrain`, `SetSeamAllowance`, `AddNotch` | Annotations |
 | `OffsetEdge`, `SlashAndSpread` | Drafting operations |
 

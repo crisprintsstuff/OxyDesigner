@@ -167,6 +167,22 @@ zero pins through selection and isolation. A run of 1,000 CPU picks at the
 sleeve cap averaged 6.7 µs per pick in the optimized test profile. This
 measures projection and hit testing only and is a local reference.
 
+#### Partial sewing
+
+1. Choose Sewing → Inspect on the starter shirt. Select the left sleeve
+   armhole and drag the cap start inward on the 2D curve. Shorten the
+   corresponding armhole in 3D. Check the arrows, lengths and mismatch
+   warning in both views. Orbit by dragging away from the handles.
+2. Escape during a drag. The original endpoints should return. Undo and
+   redo the last committed drag, then play and check the seam follows the
+   garment. Check the same controls at 800 × 500.
+3. Run `cargo test -p oxy-doc --test partial_sewing` to verify a curved
+   opening. Two runs leave the middle third unstitched. Check both boundary
+   samples are linked and the intervening vertices are free. The test also
+   checks reversal, splitting, undo, the cuff pin and stale snapshot rejection.
+
+[Edited sleeve](images/partial-sewing.png)
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

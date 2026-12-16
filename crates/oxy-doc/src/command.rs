@@ -75,6 +75,13 @@ pub enum PatternCommand {
         side_b: Vec<SeamSegment>,
         reversed: bool,
     },
+    /// Edit one edge interval by its index in the stored side, before reversal.
+    SetSeamRange {
+        seam: SeamId,
+        side_b: bool,
+        index: usize,
+        range: SeamSegment,
+    },
     DeleteSeam(SeamId),
     ReverseSeam(SeamId),
 }
@@ -109,6 +116,7 @@ impl Command for PatternCommand {
             AddInternalLine(..) => "Add internal line",
             DeleteInternalLine(..) => "Delete internal line",
             AddSeam { .. } => "Sew",
+            SetSeamRange { .. } => "Edit sewing range",
             DeleteSeam(..) => "Delete seam",
             ReverseSeam(..) => "Reverse seam",
         }
@@ -188,6 +196,12 @@ impl Command for PatternCommand {
                 side_b,
                 reversed,
             } => ops::add_seam(rec, side_a.clone(), side_b.clone(), *reversed).map(drop),
+            SetSeamRange {
+                seam,
+                side_b,
+                index,
+                range,
+            } => ops::set_seam_range(rec, *seam, *side_b, *index, *range),
             DeleteSeam(s) => ops::delete_seam(rec, *s),
             ReverseSeam(s) => ops::reverse_seam(rec, *s),
         }

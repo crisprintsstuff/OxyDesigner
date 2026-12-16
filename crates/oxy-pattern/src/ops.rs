@@ -604,22 +604,51 @@ pub fn add_seam(
         ));
     }
     for g in side_a.iter().chain(&side_b) {
-        if rec.edge(g.edge).is_none() {
-            return Err(missing(g.edge));
-        }
-        let ok = |x: f64| (0.0..=1.0).contains(&x);
-        if !(ok(g.u0) && ok(g.u1)) || g.u0 == g.u1 {
-            return Err(EditError::InvalidParameter(format!(
-                "seam range {}..{} on {}",
-                g.u0, g.u1, g.edge
-            )));
-        }
+        validate_range(rec, *g)?;
     }
     Ok(rec.insert_seam(Seam {
         side_a,
         side_b,
         reversed,
     }))
+}
+
+fn validate_range(rec: &Recorder<'_>, g: SeamSegment) -> Result<(), EditError> {
+    if rec.edge(g.edge).is_none() {
+        return Err(missing(g.edge));
+    }
+    let ok = |x: f64| (0.0..=1.0).contains(&x);
+    if !(ok(g.u0) && ok(g.u1)) || g.u0 == g.u1 {
+        return Err(EditError::InvalidParameter(format!(
+            "seam range {}..{} on {}",
+            g.u0, g.u1, g.edge
+        )));
+    }
+    Ok(())
+}
+
+/// Replace one interval in stored side order. Both ends are fractions of
+/// edge arc length from vertex A, independent of the seam's reversal.
+pub fn set_seam_range(
+    rec: &mut Recorder<'_>,
+    id: SeamId,
+    side_b: bool,
+    index: usize,
+    range: SeamSegment,
+) -> Result<(), EditError> {
+    validate_range(rec, range)?;
+    let seam = rec.seam_mut(id).ok_or_else(|| missing(id))?;
+    let side = if side_b {
+        &mut seam.side_b
+    } else {
+        &mut seam.side_a
+    };
+    let segment = side
+        .get_mut(index)
+        .filter(|s| s.edge == range.edge)
+        .ok_or_else(|| EditError::InvalidParameter("seam segment changed".into()))?;
+    *segment = range;
+    Ok(())
 }
 
 pub fn delete_seam(rec: &mut Recorder<'_>, seam: SeamId) -> Result<(), EditError> {

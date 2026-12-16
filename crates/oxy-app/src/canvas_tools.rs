@@ -215,6 +215,7 @@ pub struct ToolState {
     pub sew: SewDraft,
     /// Pick existing seams without starting a sewing draft.
     pub inspect_seams: bool,
+    pub(crate) range_drag: Option<crate::sewing::RangeDrag>,
     /// Seam highlighted in both panes and the inspector.
     pub selected_seam: Option<SeamId>,
     cursor_world: DVec2,
@@ -233,6 +234,7 @@ impl Default for ToolState {
             hover_edge: None,
             sew: SewDraft::default(),
             inspect_seams: false,
+            range_drag: None,
             selected_seam: None,
             cursor_world: DVec2::ZERO,
         }
@@ -252,6 +254,7 @@ impl ToolState {
         self.drag = None;
         self.typed.clear();
         self.sew = SewDraft::default();
+        self.range_drag = None;
     }
 }
 
@@ -361,6 +364,9 @@ impl OxyApp {
 
     /// Handle canvas input for the active tool.
     pub fn canvas_input(&mut self, ui: &egui::Ui, response: &egui::Response, view: &View) {
+        if self.tools.inspect_seams && self.range_input(response, Some(*view)) {
+            return;
+        }
         // Tool hotkeys and Escape (only while the canvas is hovered).
         if response.hovered() && !ui.ctx().text_edit_focused() {
             let pressed: Vec<ToolKind> = ToolKind::ALL
@@ -371,7 +377,8 @@ impl OxyApp {
                 self.tools.set_kind(t);
             }
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                if self.tools.drag.is_some()
+                if self.tools.range_drag.is_some()
+                    || self.tools.drag.is_some()
                     || !self.tools.polygon.is_empty()
                     || !self.tools.typed.is_empty()
                     || self.tools.sew.is_active()
@@ -1003,11 +1010,18 @@ impl OxyApp {
     fn draw_seams(&self, painter: &egui::Painter, view: &View) {
         let p = self.doc.pattern();
         for (i, (id, seam)) in p.seams().enumerate() {
+            let seam = self.tools.preview(id, seam);
             let selected = self.tools.selected_seam == Some(id);
             let color = SEAM_COLORS[i % SEAM_COLORS.len()];
             for seg in crate::garment::seams::directed(seam) {
                 let pts = self.segment_polyline(&seg, view);
-                crate::garment::seams::paint_segment(painter, pts, color, selected);
+                crate::garment::seams::paint_segment(
+                    painter,
+                    pts,
+                    color,
+                    selected,
+                    self.tools.inspect_seams,
+                );
             }
             // Matching marks: always on the selected seam, on all seams while
             // sewing, otherwise none (they would clutter drafting).
