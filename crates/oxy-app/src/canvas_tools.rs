@@ -195,6 +195,13 @@ impl SewDraft {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SewMode {
+    Whole,
+    Partial,
+    Inspect,
+}
+
 /// Tool state owned by the app.
 #[derive(Debug)]
 pub struct ToolState {
@@ -213,8 +220,8 @@ pub struct ToolState {
     hover_edge: Option<EdgeId>,
     /// Seam being picked by the sew tool.
     pub sew: SewDraft,
-    /// Pick existing seams without starting a sewing draft.
-    pub inspect_seams: bool,
+    pub(crate) sew_mode: SewMode,
+    pub(crate) partial: crate::sewing::PartialDraft,
     pub(crate) range_drag: Option<crate::sewing::RangeDrag>,
     /// Seam highlighted in both panes and the inspector.
     pub selected_seam: Option<SeamId>,
@@ -233,7 +240,8 @@ impl Default for ToolState {
             hover: None,
             hover_edge: None,
             sew: SewDraft::default(),
-            inspect_seams: false,
+            sew_mode: SewMode::Whole,
+            partial: Default::default(),
             range_drag: None,
             selected_seam: None,
             cursor_world: DVec2::ZERO,
@@ -243,7 +251,7 @@ impl Default for ToolState {
 
 impl ToolState {
     pub fn set_kind(&mut self, kind: ToolKind) {
-        self.inspect_seams = false;
+        self.sew_mode = SewMode::Whole;
         self.kind = kind;
         self.cancel();
     }
@@ -255,6 +263,7 @@ impl ToolState {
         self.typed.clear();
         self.sew = SewDraft::default();
         self.range_drag = None;
+        self.partial = Default::default();
     }
 }
 
@@ -364,7 +373,7 @@ impl OxyApp {
 
     /// Handle canvas input for the active tool.
     pub fn canvas_input(&mut self, ui: &egui::Ui, response: &egui::Response, view: &View) {
-        if self.tools.inspect_seams && self.range_input(response, Some(*view)) {
+        if self.tools.sew_mode == SewMode::Inspect && self.range_input(response, Some(*view)) {
             return;
         }
         // Tool hotkeys and Escape (only while the canvas is hovered).
@@ -376,7 +385,9 @@ impl OxyApp {
             if let Some(&t) = pressed.last() {
                 self.tools.set_kind(t);
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.tools.sew_mode != SewMode::Partial
+                && ui.input(|i| i.key_pressed(egui::Key::Escape))
+            {
                 if self.tools.range_drag.is_some()
                     || self.tools.drag.is_some()
                     || !self.tools.polygon.is_empty()
@@ -400,6 +411,10 @@ impl OxyApp {
                 .pan(DVec2::new(f64::from(d.x), f64::from(d.y)));
         }
 
+        if self.tools.sew_mode == SewMode::Partial {
+            self.partial_input(response, Some(*view));
+            return;
+        }
         let Some(pos) = response
             .hover_pos()
             .or_else(|| response.interact_pointer_pos())
@@ -408,7 +423,7 @@ impl OxyApp {
             self.tools.hover_edge = None;
             return;
         };
-        if self.tools.inspect_seams {
+        if self.tools.sew_mode == SewMode::Inspect {
             if response.clicked() {
                 self.inspect_hit(crate::garment::seams::pick(
                     self.doc.pattern(),
@@ -877,7 +892,14 @@ impl OxyApp {
         } else {
             return;
         };
+        self.apply_sew_step(step);
+    }
+
+    pub(crate) fn apply_sew_step(&mut self, step: SewStep) {
         match step {
+            SewStep::Picking if self.tools.sew_mode == SewMode::Partial => {
+                self.status = self.tools.partial_hint().into();
+            }
             SewStep::Picking => {
                 let d = &self.tools.sew;
                 self.status = match (d.on_b, d.side_a.len(), d.side_b.len()) {
@@ -1020,7 +1042,7 @@ impl OxyApp {
                     pts,
                     color,
                     selected,
-                    self.tools.inspect_seams,
+                    self.tools.sew_mode == SewMode::Inspect,
                 );
             }
             // Matching marks: always on the selected seam, on all seams while
@@ -1048,7 +1070,26 @@ impl OxyApp {
             }
         }
         // Sew tool: the hovered edge, and the first side picked so far.
-        if self.tools.kind == ToolKind::Sew && !self.tools.inspect_seams {
+        if self.tools.sew_mode == SewMode::Partial {
+            let preview = self.tools.partial_preview();
+            if !preview.side_b.is_empty() {
+                for u in [0., 0.5, 1.] {
+                    if let (Some(a), Some(b)) = (
+                        self.side_point(&preview.side_a, u),
+                        self.side_point(&preview.side_b, u),
+                    ) {
+                        painter.extend(egui::Shape::dashed_line(
+                            &[view.to_screen(a), view.to_screen(b)],
+                            Stroke::new(1.5, theme::GOOD),
+                            5.,
+                            4.,
+                        ));
+                    }
+                }
+            }
+            self.tools
+                .paint_partial(painter, |s| self.segment_polyline(&s, view));
+        } else if self.tools.kind == ToolKind::Sew && self.tools.sew_mode == SewMode::Whole {
             if let Some(e) = self.tools.hover_edge {
                 let seg = SeamSegment::whole(e);
                 let pts = self.segment_polyline(&seg, view);

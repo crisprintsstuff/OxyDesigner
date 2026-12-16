@@ -7,7 +7,7 @@ use oxy_math::DVec2;
 use oxy_pattern::{Arrangement, PieceFlags, PieceId, SeamId};
 
 use crate::app::{OxyApp, Workspace};
-use crate::canvas_tools::{SEAM_COLORS, ToolKind, fmt_mm};
+use crate::canvas_tools::{SEAM_COLORS, SewMode, ToolKind, fmt_mm};
 use crate::theme::{self, ACCENT, TEXT, TEXT_DIM, WARN};
 
 impl OxyApp {
@@ -400,43 +400,64 @@ impl OxyApp {
     }
 
     fn seam_properties(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .add(
-                egui::Button::new("Sew edges")
-                    .selected(self.tools.kind == ToolKind::Sew && !self.tools.inspect_seams),
-            )
-            .on_hover_text("Sew tool (S): click an edge, then the edge to sew it to")
-            .clicked()
+        if self.tools.sew_mode != SewMode::Partial
+            && ui
+                .add(egui::Button::new("Sew edges").selected(
+                    self.tools.kind == ToolKind::Sew && self.tools.sew_mode == SewMode::Whole,
+                ))
+                .on_hover_text("Sew tool (S): click an edge, then the edge to sew it to")
+                .clicked()
         {
             self.tools.set_kind(ToolKind::Sew);
         }
-        let Some(id) = self
-            .tools
-            .selected_seam
-            .filter(|s| self.doc.pattern().seam(*s).is_some())
-        else {
-            theme::caption(ui, "Choose a seam here or use Inspect in either view.");
-            return;
-        };
         let p = self.doc.pattern();
-        let Some(seam) = p.seam(id).map(|s| self.tools.preview(id, s).clone()) else {
+        let (id, seam) = if self.tools.sew_mode == SewMode::Partial {
+            let (title, color) = if self.tools.sew.on_b {
+                ("Second side", theme::GOOD)
+            } else {
+                ("First side", ACCENT)
+            };
+            ui.label(RichText::new(title).strong().color(color));
+            theme::caption(ui, self.tools.partial_hint());
+            theme::caption(
+                ui,
+                "Shift-drag to add edges · Enter ends a side · Esc cancels",
+            );
+            (None, self.tools.partial_preview())
+        } else if let Some(id) = self.tools.selected_seam
+            && let Some(s) = p.seam(id)
+        {
+            ui.label(RichText::new(self.seam_name(id)).color(TEXT));
+            (Some(id), self.tools.preview(id, s).clone())
+        } else {
+            theme::caption(ui, "Choose a seam here or use Inspect in either view.");
             return;
         };
         let (la, lb) = (
             p.seam_side_length(&seam.side_a),
             p.seam_side_length(&seam.side_b),
         );
-        ui.label(RichText::new(self.seam_name(id)).color(TEXT));
         egui::Grid::new("seam-props")
             .num_columns(2)
             .spacing([10.0, 4.0])
             .show(ui, |ui| {
                 ui.label(RichText::new("First side").color(TEXT_DIM));
-                ui.label(fmt_mm(la));
+                ui.label(if seam.side_a.is_empty() {
+                    "—".into()
+                } else {
+                    fmt_mm(la)
+                });
                 ui.end_row();
                 ui.label(RichText::new("Second side").color(TEXT_DIM));
-                ui.label(fmt_mm(lb));
+                ui.label(if seam.side_b.is_empty() {
+                    "—".into()
+                } else {
+                    fmt_mm(lb)
+                });
                 ui.end_row();
+                if seam.side_b.is_empty() {
+                    return;
+                }
                 ui.label(RichText::new("Difference").color(TEXT_DIM));
                 let diff = (la - lb).abs();
                 ui.label(RichText::new(fmt_mm(diff)).color(if diff > 0.005 { WARN } else { TEXT }));
@@ -445,12 +466,13 @@ impl OxyApp {
         if crate::sewing::overlaps(p, id, &seam) {
             ui.label(RichText::new("Overlapping stitches on the same edge").color(WARN));
         }
-        if (la - lb).abs() > 0.005 {
+        if !seam.side_b.is_empty() && (la - lb).abs() > 0.005 {
             theme::caption(
                 ui,
                 "The longer side is eased (gathered) onto the shorter one.",
             );
         }
+        let Some(id) = id else { return };
         ui.horizontal(|ui| {
             if ui
                 .button("Reverse")

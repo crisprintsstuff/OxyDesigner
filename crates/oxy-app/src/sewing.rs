@@ -1,4 +1,7 @@
 //! Endpoint drags in both panes use the stored edge's normalised arc length.
+mod creation;
+pub(crate) use creation::PartialDraft;
+
 use crate::{
     app::OxyApp,
     canvas_tools::{ToolState, View},
@@ -8,12 +11,12 @@ use oxy_doc::PatternCommand;
 use oxy_pattern::{EdgeId, Seam, SeamId, SeamSegment};
 
 /// Touching endpoints are legal. Only shared lengths count as overlap.
-pub(crate) fn overlaps(pattern: &oxy_pattern::Pattern, id: SeamId, seam: &Seam) -> bool {
+pub(crate) fn overlaps(pattern: &oxy_pattern::Pattern, id: Option<SeamId>, seam: &Seam) -> bool {
     let ranges = seam.side_a.iter().chain(&seam.side_b);
     ranges.clone().enumerate().any(|(index, a)| {
         let others = pattern
             .seams()
-            .filter(|(other, _)| *other != id)
+            .filter(|(other, _)| Some(*other) != id)
             .flat_map(|(_, s)| s.side_a.iter().chain(&s.side_b));
         ranges.clone().skip(index + 1).chain(others).any(|b| {
             a.edge == b.edge
@@ -274,8 +277,8 @@ mod tests {
         second.u1 = seg.u1;
         drag.preview.side_a.push(second);
         let p = oxy_pattern::Pattern::new();
-        assert!(!overlaps(&p, drag.id, &drag.preview));
+        assert!(!overlaps(&p, Some(drag.id), &drag.preview));
         drag.preview.side_a[1].u1 += 0.01;
-        assert!(overlaps(&p, drag.id, &drag.preview));
+        assert!(overlaps(&p, Some(drag.id), &drag.preview));
     }
 }

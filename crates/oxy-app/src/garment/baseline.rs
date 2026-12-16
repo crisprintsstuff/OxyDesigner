@@ -503,6 +503,15 @@ fn seam_inspection_tracks_the_drape_and_isolation() {
         )
         .unwrap()
     };
+    let path = |g: &Garment| {
+        g.edge_path(
+            p,
+            camera.view_projection(rect.aspect_ratio()),
+            rect,
+            cap.edge,
+        )
+    };
+    assert!(!path(&g).is_empty());
     let pos = cap_point(&g);
     let expected = Some(seams::SeamHit {
         seam: id,
@@ -519,6 +528,7 @@ fn seam_inspection_tracks_the_drape_and_isolation() {
     );
     g.toggle_isolation(&[p.edge(armhole.side_a[0].edge).unwrap().piece]);
     assert_ne!(g.seam_at(p, &camera, rect, pos), expected);
+    assert!(path(&g).is_empty());
     g.toggle_isolation(&[]);
     g.toggle_isolation(&[sleeve]);
     assert_eq!(g.seam_at(p, &camera, rect, pos), expected);
@@ -530,6 +540,7 @@ fn seam_inspection_tracks_the_drape_and_isolation() {
     assert_eq!(g.seam_at(p, &camera, rect, moved), expected);
     g.invalidate();
     assert_eq!(g.seam_at(p, &camera, rect, moved), None);
+    assert!(path(&g).is_empty());
     assert!(!doc.history().can_undo());
 }
 
