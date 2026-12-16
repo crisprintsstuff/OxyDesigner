@@ -51,7 +51,13 @@ pub(crate) fn pick(
     hit
 }
 
-pub(crate) fn paint_segment(p: &Painter, pts: Vec<Pos2>, color: Color32, selected: bool) {
+pub(crate) fn paint_segment(
+    p: &Painter,
+    pts: Vec<Pos2>,
+    color: Color32,
+    selected: bool,
+    editing: bool,
+) {
     let Some(&start) = pts.first() else { return };
     if !selected {
         p.circle_filled(start, 3., color);
@@ -63,7 +69,14 @@ pub(crate) fn paint_segment(p: &Painter, pts: Vec<Pos2>, color: Color32, selecte
         Stroke::new(7., theme::CANVAS),
     ));
     p.add(egui::Shape::line(pts.clone(), Stroke::new(4., color)));
-    p.circle(start, 4., color, Stroke::new(1.5, theme::CANVAS));
+    if editing {
+        for pos in [start, pts[pts.len() - 1]] {
+            p.circle(pos, 6., theme::CANVAS, Stroke::new(2., color));
+        }
+        p.circle_filled(start, 2.5, Color32::WHITE);
+    } else {
+        p.circle(start, 4., color, Stroke::new(1.5, theme::CANVAS));
+    }
     // Halfway along the projected line, independent of mesh density.
     let mut along = pts.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>() * 0.5;
     if along < 3. {
@@ -89,32 +102,31 @@ pub(crate) fn paint_segment(p: &Painter, pts: Vec<Pos2>, color: Color32, selecte
 }
 
 impl Garment {
-    fn seam_line(&self, pattern: &Pattern, vp: Mat4, rect: Rect, seg: SeamSegment) -> Vec<Pos2> {
+    pub(crate) fn edge_path(
+        &self,
+        pattern: &Pattern,
+        vp: Mat4,
+        rect: Rect,
+        edge: oxy_pattern::EdgeId,
+    ) -> Vec<(f64, Pos2)> {
         let Some(frame) = &self.frame else {
             return vec![];
         };
-        if !pattern.edge(seg.edge).is_some_and(|e| self.shown(e.piece)) {
+        if !pattern.edge(edge).is_some_and(|e| self.shown(e.piece)) {
             return vec![];
         }
-        let Some(samples) = frame.boundaries.get(&seg.edge) else {
+        let Some(samples) = frame.boundaries.get(&edge) else {
             return vec![];
         };
-        // Meshing mandates a vertex at each seam endpoint. Never connect
-        // disjoint pieces or jump across the camera's near plane.
-        let range = seg.u0.min(seg.u1) - 1e-6..=seg.u0.max(seg.u1) + 1e-6;
-        let mut line = Vec::new();
-        for &(u, i) in samples {
-            if range.contains(&u) {
-                let Some(pos) = project(vp, rect, frame.positions[i as usize]) else {
-                    return vec![];
-                };
-                line.push(pos);
-            }
-        }
-        if seg.u1 < seg.u0 {
-            line.reverse();
-        }
-        line
+        samples
+            .iter()
+            .map(|&(u, i)| project(vp, rect, frame.positions[i as usize]).map(|p| (u, p)))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
+    }
+
+    fn seam_line(&self, pattern: &Pattern, vp: Mat4, rect: Rect, seg: SeamSegment) -> Vec<Pos2> {
+        crate::sewing::clip(&self.edge_path(pattern, vp, rect, seg.edge), seg)
     }
 
     pub fn seam_at(
@@ -137,8 +149,7 @@ impl Garment {
         camera: &OrbitCamera,
         rect: Rect,
         pattern: &Pattern,
-        selected: Option<SeamId>,
-        inspect: bool,
+        tools: &crate::canvas_tools::ToolState,
     ) {
         if !self.can_select() {
             return;
@@ -146,12 +157,19 @@ impl Garment {
         let vp = camera.view_projection(rect.aspect_ratio());
         for active in [false, true] {
             for (i, (id, s)) in pattern.seams().enumerate() {
-                if (selected == Some(id)) != active || (!active && !inspect) {
+                if (tools.selected_seam == Some(id)) != active || (!active && !tools.inspect_seams)
+                {
                     continue;
                 }
-                for seg in directed(s) {
+                for seg in directed(tools.preview(id, s)) {
                     let line = self.seam_line(pattern, vp, rect, seg);
-                    paint_segment(painter, line, SEAM_COLORS[i % SEAM_COLORS.len()], active);
+                    paint_segment(
+                        painter,
+                        line,
+                        SEAM_COLORS[i % SEAM_COLORS.len()],
+                        active,
+                        tools.inspect_seams,
+                    );
                 }
             }
         }

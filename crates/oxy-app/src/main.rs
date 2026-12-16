@@ -18,6 +18,7 @@ mod garment;
 mod inspector;
 mod mesh_preview;
 mod project_ui;
+mod sewing;
 mod theme;
 mod view_pane;
 

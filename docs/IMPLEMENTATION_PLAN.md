@@ -66,24 +66,13 @@ picking. Scene persistence can start once selection references are defined.
 
 ## Phase 3 — Draft, sew and arrange (alpha)
 
-Start with the existing `SeamSegment` fields `edge`, `u0` and `u1`. They
-already store fractions of arc length measured from vertex A.
-
-1. Add an undoable command to change a range while keeping the seam ID.
-   Validate the edge and reject empty or out-of-bounds spans. Remesh both
-   sides and verify the new endpoints appear in the seam links.
-2. Use that command for 2D endpoint drags. Preview the paired lengths and
-   arrows on a curved sleeve cap. Escape cancels and release commits once.
-   Then reuse the same command with 3D boundary picking.
-3. Leave the middle third of a curved seam open. Reverse the pairing, split
-   an edge and undo. Reopen the saved fitting and verify the opening,
-   direction, pin and drape. With the old snapshot substituted, verify that
-   only the cache is rejected. Keep whole-edge and many-to-many tests green.
-
-- [ ] **Partial sewing (P1.6, P2.6, P3.2).** Let users drag endpoints on
-  curves in 2D and then 3D through one range command. Preview overlap,
-  length and direction. Match notches and specify ease while retaining
-  warnings for unintended mismatches. Test reversal, splits and undo.
+- [x] **Partial sewing (P1.6, P2.6, P3.2).** Edit existing edge ranges with
+  one command shared by 2D and 3D. Preview overlap, length and direction.
+  [Curved opening tests](TESTING_AND_VALIDATION.md#partial-sewing) cover
+  mandatory samples, seam links, reversal, splits, undo and fitting reload.
+- [ ] **Sewing extensions (P2.6, P3.2).** Match notches and specify ease
+  while retaining warnings for unintended mismatches. Create new partial
+  ranges directly in either view. Reuse the existing edge arc coordinates.
 - [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, create internal
   lines, close darts, split by distance, cut, join, offset, slash and spread.
   Add reusable blocks, notch editing and seam walking. Preserve references
@@ -382,7 +371,8 @@ Conventions for every WP:
 ### P3.2 Sewing tools (4 ew)
 - [x] Segment sew in 2D (sew tool, `S`), reverse and delete in the
       inspector; N:M sewing (Shift-click adds edges to a side);
-      [ ] edit seam, 3D sewing
+      [ ] create seams in 3D
+- [x] Edit seam endpoints in 2D and 3D with preview, Escape and undo
 - [x] Seam rendering in 2D with matching marks; seam length difference in
       the inspector
 - [x] Inspect directed seam ranges on the 2D pattern and live 3D cloth

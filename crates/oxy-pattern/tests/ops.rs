@@ -280,3 +280,35 @@ fn quad_through_passes_through_point() {
     let mid = Curve2::quad(a, c, b).eval(0.5);
     assert!((mid - m).length() < 1e-12);
 }
+
+#[test]
+fn sewing_range_rejects_invalid_coordinates_or_a_stale_edge() {
+    let mut p = Pattern::new();
+    let piece = rect(&mut p, 0.4, 0.3, DVec2::ZERO);
+    let edges = p.piece_edges(piece);
+    let a = SeamSegment::whole(edges[0]);
+    let b = SeamSegment::whole(edges[2]);
+    let id = edit(&mut p, |r| ops::add_seam(r, vec![a], vec![b], true))
+        .0
+        .unwrap();
+    let original = p.clone();
+    for range in [
+        SeamSegment { u0: f64::NAN, ..a },
+        SeamSegment { u1: 1.1, ..a },
+        SeamSegment { u0: 1., ..a },
+        b,
+    ] {
+        assert!(
+            edit(&mut p, |r| ops::set_seam_range(r, id, false, 0, range))
+                .0
+                .is_err()
+        );
+        assert_eq!(p, original);
+    }
+    assert!(
+        edit(&mut p, |r| ops::set_seam_range(r, id, false, 1, a))
+            .0
+            .is_err()
+    );
+    assert_eq!(p, original);
+}

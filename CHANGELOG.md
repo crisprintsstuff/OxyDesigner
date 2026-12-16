@@ -8,6 +8,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Partial sewing in both views. In Sewing → Inspect, drag an endpoint
+  along a straight or curved edge. Preview the length difference and
+  overlapping stitches, then release to commit one undoable change.
 - Format 1.5 saves an optional fitting snapshot in projects and recovery
   copies. Reopen to continue from the saved drape, motion and seam closure.
   Incompatible snapshots fall back to arrangement with authored pins intact.

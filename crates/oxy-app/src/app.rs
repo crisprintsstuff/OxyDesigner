@@ -98,7 +98,7 @@ pub struct OxyApp {
     pub(crate) egui_ctx: egui::Context,
     pub(crate) files: ProjectUi,
     gpu: Gpu,
-    camera3d: OrbitCamera,
+    pub(crate) camera3d: OrbitCamera,
     pub(crate) camera2d: Camera2d,
     model: Option<LoadedModel>,
     pub(crate) doc: Document,
@@ -594,7 +594,7 @@ impl OxyApp {
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(if self.tools.inspect_seams {
-                                        "Click a seam in either view · arrows show sewing direction · 3D shows through cloth"
+                                        "Select a seam · drag either endpoint along its edge in 2D or 3D · Esc cancels"
                                     } else {
                                         self.tools.kind.hint()
                                     }).size(11.5).color(TEXT_DIM),
@@ -1054,6 +1054,7 @@ impl OxyApp {
                 );
             }
         }
+        let editing = self.tools.inspect_seams && self.range_input(&response, None);
         let used = !self.tools.inspect_seams
             && self.garment.pointer(&response, &self.camera3d, rect, press);
         let shift = ui.input(|i| i.modifiers.shift);
@@ -1061,9 +1062,10 @@ impl OxyApp {
         let panning = response.dragged_by(egui::PointerButton::Secondary)
             || response.dragged_by(egui::PointerButton::Middle)
             || (shift && response.dragged_by(egui::PointerButton::Primary));
-        if panning && !placing {
+        if panning && !placing && !editing {
             self.camera3d.pan(delta.x, delta.y, rect.height() * ppp);
-        } else if response.dragged_by(egui::PointerButton::Primary) && !used && !placing {
+        } else if response.dragged_by(egui::PointerButton::Primary) && !used && !placing && !editing
+        {
             self.camera3d.orbit(-delta.x * 0.008, delta.y * 0.008);
         }
         if response.hovered() && !placing {
@@ -1099,8 +1101,7 @@ impl OxyApp {
                 &self.camera3d,
                 rect,
                 self.doc.pattern(),
-                self.tools.selected_seam,
-                self.tools.inspect_seams,
+                &self.tools,
             );
         }
         self.garment
