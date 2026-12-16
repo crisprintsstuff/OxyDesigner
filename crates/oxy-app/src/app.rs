@@ -14,7 +14,7 @@ use oxy_mesh::{TriMesh, primitives};
 use oxy_pattern::Hit;
 use oxy_render::{Camera2d, Canvas2d, MeshHandle, OrbitCamera, Shape2d, Viewport3d};
 
-use crate::canvas_tools::{ToolKind, ToolState, View};
+use crate::canvas_tools::{SewMode, ToolKind, ToolState, View};
 use crate::garment::{Garment, Tool3d};
 use crate::project_ui::{NEW, OPEN, PendingAction, ProjectUi, SAVE, SAVE_AS};
 use crate::theme::{self, ACCENT, BAR, TEXT, TEXT_DIM, TOOL_BAR};
@@ -560,12 +560,12 @@ impl OxyApp {
                     match self.workspace {
                         Workspace::Pattern | Workspace::Sewing | Workspace::Fabric => {
                             if self.workspace == Workspace::Sewing {
-                                for (label, inspect) in [("Inspect", true), ("Sew", false)] {
+                                for (label, mode) in [("Inspect", SewMode::Inspect), ("Sew", SewMode::Whole), ("Partial", SewMode::Partial)] {
                                     let on = self.tools.kind == ToolKind::Sew
-                                        && self.tools.inspect_seams == inspect;
+                                        && self.tools.sew_mode == mode;
                                     if theme::chip(ui, label, on, true).clicked() {
                                         self.tools.set_kind(ToolKind::Sew);
-                                        self.tools.inspect_seams = inspect;
+                                        self.tools.sew_mode = mode;
                                     }
                                 }
                             } else {
@@ -593,7 +593,9 @@ impl OxyApp {
                             ui.separator();
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(if self.tools.inspect_seams {
+                                    RichText::new(if self.tools.sew_mode == SewMode::Partial {
+                                        self.tools.partial_hint()
+                                    } else if self.tools.sew_mode == SewMode::Inspect {
                                         "Select a seam · drag either endpoint along its edge in 2D or 3D · Esc cancels"
                                     } else {
                                         self.tools.kind.hint()
@@ -1035,11 +1037,12 @@ impl OxyApp {
             self.run(cmd);
         }
         if !placing
+            && self.tools.sew_mode != SewMode::Partial
             && response.clicked()
             && self.garment.can_select()
             && let Some(pos) = response.interact_pointer_pos()
         {
-            if self.tools.inspect_seams {
+            if self.tools.sew_mode == SewMode::Inspect {
                 self.inspect_hit(self.garment.seam_at(
                     self.doc.pattern(),
                     &self.camera3d,
@@ -1054,8 +1057,12 @@ impl OxyApp {
                 );
             }
         }
-        let editing = self.tools.inspect_seams && self.range_input(&response, None);
-        let used = !self.tools.inspect_seams
+        let editing = match self.tools.sew_mode {
+            SewMode::Inspect => self.range_input(&response, None),
+            SewMode::Partial => self.partial_input(&response, None),
+            SewMode::Whole => false,
+        };
+        let used = self.tools.sew_mode == SewMode::Whole
             && self.garment.pointer(&response, &self.camera3d, rect, press);
         let shift = ui.input(|i| i.modifiers.shift);
         let delta = response.drag_delta() * ppp;
@@ -1440,6 +1447,9 @@ impl eframe::App for OxyApp {
         self.tool_options(ui);
         self.status_bar(ui);
         self.rail(ui);
+        if self.tools.sew_mode == SewMode::Partial {
+            self.partial_keys(ui, text_focused);
+        }
         self.inspector(ui);
         if self.layout == Layout::Split {
             let view_width = ui.available_width();

@@ -8,6 +8,9 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Sewing → Partial creates a seam directly from ranges dragged in 2D,
+  3D or both. Preview lengths, direction and overlap before committing
+  both sides in one undo step.
 - Partial sewing in both views. In Sewing → Inspect, drag an endpoint
   along a straight or curved edge. Preview the length difference and
   overlapping stitches, then release to commit one undoable change.

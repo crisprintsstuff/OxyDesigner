@@ -1,7 +1,7 @@
 //! Both panes pick the same directed ranges that they draw. The inspection
 //! overlay is deliberately see-through so both sides remain visible.
 use super::*;
-use crate::canvas_tools::SEAM_COLORS;
+use crate::canvas_tools::{SEAM_COLORS, SewMode};
 use egui::{Color32, Painter, Pos2, Rect, Stroke};
 use oxy_pattern::{Seam, SeamId, SeamSegment};
 
@@ -109,6 +109,9 @@ impl Garment {
         rect: Rect,
         edge: oxy_pattern::EdgeId,
     ) -> Vec<(f64, Pos2)> {
+        if !self.can_select() {
+            return vec![];
+        }
         let Some(frame) = &self.frame else {
             return vec![];
         };
@@ -155,9 +158,19 @@ impl Garment {
             return;
         }
         let vp = camera.view_projection(rect.aspect_ratio());
+        if tools.sew_mode == SewMode::Partial {
+            // Show unsewn boundaries too, including openings in existing seams.
+            for (edge, _) in pattern.edges() {
+                let line = self.seam_line(pattern, vp, rect, SeamSegment::whole(edge));
+                if line.len() >= 2 {
+                    painter.add(egui::Shape::line(line, Stroke::new(1.5, theme::TEXT_FAINT)));
+                }
+            }
+        }
         for active in [false, true] {
             for (i, (id, s)) in pattern.seams().enumerate() {
-                if (tools.selected_seam == Some(id)) != active || (!active && !tools.inspect_seams)
+                if (tools.selected_seam == Some(id)) != active
+                    || (!active && tools.sew_mode == SewMode::Whole)
                 {
                     continue;
                 }
@@ -168,10 +181,13 @@ impl Garment {
                         line,
                         SEAM_COLORS[i % SEAM_COLORS.len()],
                         active,
-                        tools.inspect_seams,
+                        tools.sew_mode == SewMode::Inspect,
                     );
                 }
             }
+        }
+        if tools.sew_mode == SewMode::Partial {
+            tools.paint_partial(painter, |s| self.seam_line(pattern, vp, rect, s));
         }
     }
 }

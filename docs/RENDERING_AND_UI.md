@@ -115,6 +115,16 @@ Properties compares the preview lengths and warns on shared edge intervals.
 Escape drops the preview. Release submits one `SetSeamRange` command and
 invalidates mesh samples on both sides.
 
+In Partial mode, a primary drag starts within eight screen points of a
+projected edge. The drag stays on that edge. Empty space in 3D still
+orbits. The tool uses the same curve and boundary projections as Inspect,
+including its see-through overlay and isolation rules. The first side is
+orange and the second green. Matching marks on the pattern and lengths
+in Properties include the pending range. Shift holds the side open for
+another edge. Enter or a plain drag completes it. The final side issues
+one `AddSeam` command. Escape, a tool switch or a document revision change
+discards the pending ranges.
+
 **Further tools**
 
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,

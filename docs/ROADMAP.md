@@ -19,8 +19,8 @@ are outside scope.
 The editor already has a resizable 3D and 2D split, camera navigation, cloth
 grabbing and pinning, static avatar import, manual placement and a placeholder
 body. The 2D editor supports curves, snapping, numeric drafting, undo, meshing
-and many-to-many sewing. Create seams in 2D and edit their endpoints on
-straight or curved edges in either view. Creating seams in 3D remains open.
+and many-to-many sewing. Create and edit partial seams on straight or
+curved edges in either view. A seam can combine 2D and 3D picks.
 
 A background XPBD solver handles directional stretch, bending, progressive
 sewing, body contact and vertex–face self-contact. Eight fabric presets,
@@ -133,8 +133,8 @@ our own assets. Status reflects OxyDesigner v0.0.1.
 
 | Reference workflow | Status | Evidence needed |
 |---|---|---|
-| [CLO · sewing in 3D](https://support.clo3d.com/hc/en-us/articles/360007863993-3D-Sewing) | Partial | Inspect and edit on the body. M3 still needs creation in 3D |
-| [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 curved opening tested with two trimmed seams. Direct partial creation remains open |
+| [CLO · sewing in 3D](https://support.clo3d.com/hc/en-us/articles/360007863993-3D-Sewing) | Partial | M3 create, inspect and edit on the body. Testers still need to time the full shirt workflow |
+| [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 direct curved ranges and an unsewn opening tested. Notch matching and explicit ease remain open |
 | [Marvelous Designer · arrangement](https://support.marvelousdesigner.com/hc/en-us/sections/51986702397337-Arrangement) | Partial | M3 place both sleeves from saved arm anchors |
 | [CLO · fit analysis](https://support.clo3d.com/hc/en-us/articles/360052622933-CLO-Garment-Fit-Maps-Guide) | Missing | M4 compare the displayed result with the measured swatch |
 | [CLO · grading](https://support.clo3d.com/hc/en-us/sections/115003621087-Grading) | Missing | M6 verify the size table against five exported outlines |

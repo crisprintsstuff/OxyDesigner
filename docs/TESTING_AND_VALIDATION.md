@@ -183,6 +183,24 @@ measures projection and hit testing only and is a local reference.
 
 [Edited sleeve](images/partial-sewing.png)
 
+#### Direct partial seams
+
+1. Delete a side seam on a copy of the starter shirt. In Sewing → Partial,
+   drag part of the front edge in 2D and the matching back interval in 3D.
+   Verify orange and green directions, length difference and matching marks.
+   Undo and redo once. Repeat using only 3D, then only 2D.
+2. Delete the left armhole seam. Shift-drag part of the front armhole,
+   drag the back armhole to complete the first side, then drag the cap
+   from front to back. Check playback and reopen the saved project.
+   [Sleeve preview](images/direct-partial-sewing.png)
+3. Cancel after the first range and confirm no new seam. Check orbit off
+   the garment and the toolbar and Properties at 800 × 500.
+
+Run `cargo test -p oxy-app --bin oxydesigner partial_` for the multi-edge
+armhole, endpoint links, direction, undo/redo, archive round trip, invalid
+ranges and cancellation. The `seam_inspection` test covers isolated and
+stale 3D boundaries.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

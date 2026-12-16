@@ -70,9 +70,11 @@ picking. Scene persistence can start once selection references are defined.
   one command shared by 2D and 3D. Preview overlap, length and direction.
   [Curved opening tests](TESTING_AND_VALIDATION.md#partial-sewing) cover
   mandatory samples, seam links, reversal, splits, undo and fitting reload.
+- [x] **[Direct partial seams](TESTING_AND_VALIDATION.md#direct-partial-seams)
+  (P2.6, P3.2).** Drag ranges in either view, combine multiple edges per
+  side and commit one seam with directed arc coordinates.
 - [ ] **Sewing extensions (P2.6, P3.2).** Match notches and specify ease
-  while retaining warnings for unintended mismatches. Create new partial
-  ranges directly in either view. Reuse the existing edge arc coordinates.
+  while retaining warnings for unintended mismatches.
 - [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, create internal
   lines, close darts, split by distance, cut, join, offset, slash and spread.
   Add reusable blocks, notch editing and seam walking. Preserve references
@@ -370,8 +372,8 @@ Conventions for every WP:
 
 ### P3.2 Sewing tools (4 ew)
 - [x] Segment sew in 2D (sew tool, `S`), reverse and delete in the
-      inspector; N:M sewing (Shift-click adds edges to a side);
-      [ ] create seams in 3D
+      inspector and N:M sewing (Shift-click adds edges to a side)
+- [x] Create partial seams in 2D and 3D, including mixed views and multi-edge sides
 - [x] Edit seam endpoints in 2D and 3D with preview, Escape and undo
 - [x] Seam rendering in 2D with matching marks; seam length difference in
       the inspector

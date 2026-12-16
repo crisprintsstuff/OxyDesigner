@@ -75,13 +75,27 @@ also works from the piece list or the 2D Select tool. Shift-click or
 Ctrl-click (Command-click on macOS) toggles a piece. Click empty space
 to clear. **Pin** clicks only change pins. Leaving Simulate restores Grab.
 
+**Sew part of an edge** — Choose **Sewing → Partial**. Drag along a
+straight or curved edge from the start of the stitches to their end.
+The first range appears in orange. Drag the matching range in green,
+starting at the corresponding end. You can start on the 2D pattern and
+finish on the 3D garment, or use one view for both. Check the arrows,
+matching marks and lengths before releasing the second drag to sew.
+
+For a side spanning several edges, Shift-drag each range in sewing order
+and press Enter to finish that side. A plain drag also ends the side.
+Each drag stays on one edge. Use each edge once per seam. Escape cancels
+the draft. Undo removes the completed seam in one step.
+
+![Partial sleeve cap matched to front and back armholes](docs/images/direct-partial-sewing.png)
+
 **Inspect a seam** — In **Sewing**, choose **Inspect** and click a coloured
 line in either view, or select a row in the Seams list. The filled start handle and
 white arrow on each segment show how the two sides sew together. The status
 bar reports the clicked range as a percentage of the pattern edge. The 3D
 lines show through the garment and avatar. Isolate a panel or use the list
-when lines overlap. Click empty space to clear the seam. Choose **Sew** to
-create stitches again.
+when lines overlap. Click empty space to clear the seam. Choose **Sew** for
+whole edges or **Partial** for ranges.
 
 **Leave an opening** — In **Sewing → Inspect**, select a seam and drag a
 round handle along its edge in either view. The filled handle marks the
@@ -90,9 +104,9 @@ as you drag. Watch the two lengths in Properties. Release to commit once,
 or press Escape to cancel. Drag back toward the corner to extend a seam.
 
 For a side slit on the starter shirt, shorten the front and back side seam
-from the hem by the same amount. For a gap in the middle, sew the same
-edges twice and trim the two runs from opposite ends. The overlap warning
-clears when the runs no longer share a length of edge.
+from the hem by the same amount. For a gap in the middle, use
+**Partial** to create two separate runs on the same pair of edges. Stop
+the first run before the opening and start the second run after it.
 
 ![Partial left sleeve seam in both views](docs/images/partial-sewing.png)
 
@@ -182,7 +196,7 @@ open it when the editor starts.
 ## Roadmap
 
 The [roadmap](docs/ROADMAP.md) and [implementation plan](docs/IMPLEMENTATION_PLAN.md)
-track the alpha workflow and planned features, including creating seams in 3D, avatar
+track the alpha workflow and planned features, including notch matching, avatar
 anchors, layering, grading, pattern export, and animation.
 
 ## For developers
