@@ -27,6 +27,6 @@ pub use arena::{Arena, Key};
 pub use edit::{Patch, Recorder};
 mod scene;
 pub use model::*;
-pub use ops::EditError;
+pub use ops::{Dart, EditError};
 pub use pattern::{Hit, Pattern};
 pub use scene::{Avatar, Pin, Scene, Simulation};

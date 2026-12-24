@@ -32,6 +32,7 @@ fn sheet(placed: impl Fn(Vec2) -> Vec3, n: u32) -> PatchDesc {
         triangles,
         material: MaterialParams::default(),
         frozen: false,
+        folds: Vec::new(),
     }
 }
 
@@ -434,4 +435,104 @@ fn snapshot_restore_is_atomic_and_respects_authored_pins() {
     assert_eq!(world.velocities()[0], Vec3::ZERO);
     assert_eq!(world.velocities()[1], Vec3::X);
     assert_eq!(world.sewn_for(), 1.);
+}
+
+/// Hang a 0.5 m sheet from its top edge with a crease 12.5 cm above the hem.
+/// Returns the mean fold angle along the crease (radians, positive towards
+/// +Z) and the stats after `steps` steps.
+fn hang_with_crease(angle: f32, steps: usize) -> (f32, StepStats) {
+    let n = 16u32;
+    let row = n + 1;
+    let mut desc = sheet(|p| Vec3::new(p.x, p.y + 1.0, 0.0), n);
+    let crease = 4 * row;
+    desc.folds = (0..n)
+        .map(|i| ([crease + i, crease + i + 1], angle))
+        .collect();
+    let mut world = ClothWorld::new(SimSettings::default());
+    world.add_patch(&desc);
+    for i in 0..row {
+        world.set_pinned(n * row + i, true);
+    }
+    let mut stats = StepStats::default();
+    for _ in 0..steps {
+        stats = world.step(1.0 / 60.0);
+        assert!(!stats.rolled_back);
+    }
+    // Hinges the crease runs along; flat cloth has none marked, so look the
+    // same edges up by position in the grid.
+    let on = |i: u32| (crease..crease + row).contains(&i);
+    let bends: Vec<&Bend> = world
+        .bends
+        .iter()
+        .filter(|b| on(b.v[2]) && on(b.v[3]))
+        .collect();
+    assert_eq!(bends.len(), n as usize);
+    let side = |b: &&Bend| fold_side(b.v.map(|i| desc.rest[i as usize]));
+    let mean = bends
+        .iter()
+        .map(|b| dihedral(b.v.map(|i| world.x[i as usize])).unwrap().0 * side(b))
+        .sum::<f32>()
+        / n as f32;
+    (mean, stats)
+}
+
+#[test]
+fn creases_fold_to_their_side_and_settle() {
+    let (flat, _) = hang_with_crease(0.0, 120);
+    assert!(flat.abs() < 0.02, "flat cloth hangs straight: {flat}");
+    for target in [1.5, -1.5, 2.9] {
+        let (angle, stats) = hang_with_crease(target, 240);
+        assert!((angle / target - 1.0).abs() < 0.04, "{angle} for {target}");
+        assert!(stats.max_speed < 0.1, "{stats:?}");
+    }
+}
+
+#[test]
+fn a_crease_does_not_care_about_triangle_order_or_edge_direction() {
+    let mut a = sheet(|p| p.extend(0.0), 4);
+    a.folds = vec![([10, 11], 1.0), ([11, 12], 1.0)];
+    let mut b = a.clone();
+    b.triangles.reverse();
+    b.folds = vec![([11, 10], 1.0), ([12, 11], 1.0)];
+    let settle = |d: &PatchDesc| {
+        let mut w = ClothWorld::new(SimSettings {
+            gravity: Vec3::ZERO,
+            floor: false,
+            ..SimSettings::default()
+        });
+        w.add_patch(d);
+        for _ in 0..60 {
+            w.step(1.0 / 60.0);
+        }
+        // Wings lift relative to the crease.
+        w.positions()[1].z + w.positions()[21].z - 2.0 * w.positions()[11].z
+    };
+    let (za, zb) = (settle(&a), settle(&b));
+    assert!(za > 0.01 && zb > 0.01, "{za} {zb}");
+}
+
+/// Two sheets that start 1 mm apart (overlapping by the contact distance)
+/// ease apart (about 0.7 m/s; 1.35 without the limit) instead of being thrown.
+#[test]
+fn overlapping_layers_separate_gently() {
+    let mut w = ClothWorld::new(SimSettings {
+        gravity: Vec3::ZERO,
+        floor: false,
+        damping: 0.0,
+        ..SimSettings::default()
+    });
+    w.add_patch(&sheet(|p| Vec3::new(p.x, 0.0, p.y), 8));
+    w.add_patch(&sheet(|p| Vec3::new(p.x + 0.013, 0.001, p.y + 0.017), 8));
+    let mut fastest = 0.0f32;
+    for _ in 0..60 {
+        fastest = fastest.max(w.step(1.0 / 60.0).max_speed);
+    }
+    assert!(fastest < 1.0, "thrown apart at {fastest} m/s");
+    let n = w.particle_count() / 2;
+    let mean = |r: std::ops::Range<usize>| {
+        let len = r.len() as f32;
+        w.positions()[r].iter().map(|x| x.y).sum::<f32>() / len
+    };
+    let gap = mean(n..2 * n) - mean(0..n);
+    assert!(gap > 0.0035, "still overlapping: {gap}");
 }

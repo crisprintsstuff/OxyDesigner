@@ -14,6 +14,7 @@
 
 mod app;
 mod canvas_tools;
+mod drafting;
 mod garment;
 mod inspector;
 mod mesh_preview;

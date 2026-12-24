@@ -5,7 +5,7 @@
 
 use oxy_math::DVec2;
 
-use crate::{EdgeId, Pattern, PieceId, VertexId};
+use crate::{EdgeId, LineId, Pattern, PieceId, VertexId};
 
 /// Which snap targets are active.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,6 +13,8 @@ pub struct SnapSettings {
     /// Capture radius in metres.
     pub radius: f64,
     pub vertices: bool,
+    /// Ends of internal lines.
+    pub line_ends: bool,
     pub midpoints: bool,
     /// Nearest point on any edge.
     pub edges: bool,
@@ -25,6 +27,7 @@ impl Default for SnapSettings {
         Self {
             radius: 0.005,
             vertices: true,
+            line_ends: true,
             midpoints: true,
             edges: true,
             grid: None,
@@ -36,6 +39,7 @@ impl Default for SnapSettings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SnapKind {
     Vertex(VertexId),
+    LineEnd(LineId),
     Midpoint(EdgeId),
     /// A point on an edge at normalised arc length `u`.
     OnEdge(EdgeId, f64),
@@ -50,7 +54,7 @@ pub struct Snapped {
     pub kind: SnapKind,
 }
 
-/// Snap a cursor position. Priority: vertex, midpoint, edge, grid. Pieces in
+/// Snap a cursor position. Priority: vertex, line end, midpoint, edge, grid. Pieces in
 /// `ignore` (e.g. the piece being dragged) are skipped.
 pub fn snap(
     pattern: &Pattern,
@@ -73,6 +77,23 @@ pub fn snap(
             return Snapped {
                 point,
                 kind: SnapKind::Vertex(id),
+            };
+        }
+    }
+
+    if settings.line_ends {
+        let best = pattern
+            .lines()
+            .filter(|(_, l)| live(l.piece))
+            .filter_map(|(id, l)| Some((id, l, pattern.piece(l.piece)?.transform)))
+            .flat_map(|(id, l, t)| [l.curve.start(), l.curve.end()].map(|q| (id, t.apply_point(q))))
+            .map(|(id, p)| (p.distance(cursor), id, p))
+            .filter(|(d, ..)| *d <= r)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, id, point)) = best {
+            return Snapped {
+                point,
+                kind: SnapKind::LineEnd(id),
             };
         }
     }
@@ -203,6 +224,29 @@ mod tests {
             snap(&p, DVec2::new(2.35, 2.05), &s(0.01), &[]).kind,
             SnapKind::Free
         );
+    }
+
+    #[test]
+    fn internal_line_ends_snap() {
+        let (mut p, id) = square();
+        let mut rec = Recorder::new(&mut p);
+        let (a, b) = (DVec2::new(0.23, 0.31), DVec2::new(0.6, 0.31));
+        let line = ops::add_internal_line(
+            &mut rec,
+            id,
+            oxy_math::Curve2::line(a, b),
+            crate::LineKind::Guide,
+        )
+        .unwrap();
+        rec.finish();
+        let near = DVec2::new(0.232, 0.308);
+        let hit = snap(&p, near, &s(0.01), &[]);
+        assert_eq!((hit.kind, hit.point), (SnapKind::LineEnd(line), a));
+        let off = SnapSettings {
+            line_ends: false,
+            ..s(0.01)
+        };
+        assert_ne!(snap(&p, near, &off, &[]).point, a);
     }
 
     #[test]

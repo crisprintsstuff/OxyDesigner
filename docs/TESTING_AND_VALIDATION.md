@@ -201,6 +201,36 @@ armhole, endpoint links, direction, undo/redo, archive round trip, invalid
 ranges and cancellation. The `seam_inspection` test covers isolated and
 stale 3D boundaries.
 
+#### Internal lines and darts
+
+1. Open the tank top. Press `D` and drag from the front hem up into the
+   piece. Point at the hem elsewhere, type `30x100` and press Enter. Each dart
+   shows its sewn legs. Undo and redo once each.
+2. Press `L` and click both side edges of the back. Check the line snaps to
+   the edges and is selected. Bend it with `B`, undo, drag one end with `V`,
+   undo, delete it and undo.
+3. On the starter shirt draw a line across each sleeve 4 cm above the hem.
+   Set 165° and reset the drape. The cuffs start turned up. Play and check
+   they stay up and the sleeve seams close.
+
+[Turned-up cuffs](images/fold-cuffs.png) · [Darts](images/darts.png)
+
+`cargo test -p oxy-doc --release --lib` drapes the darts and cuffs. Linux
+results with 12 mm sleeves on the placeholder body after 5 s:
+
+| Cuff angle | Widest seam gap | Layers in contact |
+|---|---|---|
+| 90° | 0.3 mm | 0 |
+| 165° | 0.8 mm | 318 |
+| −165° (inwards) | 0.1 mm | 672 |
+
+Against the previous solver (`oxy-cli drape`, median of three runs), the
+T-shirt sample keeps its 0.18 mm seam gap and 365 body contacts and goes from
+25.9 to 29.3 ms/step. The tank top goes from 0.47 to 0.56 mm, 294 to 334 body
+contacts and 20.7 to 22.0 ms/step, because layers now also collide while
+seams close. In rare runs a particle at a sharp corner of the box-shaped
+placeholder arm still jumps briefly, with or without folds.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

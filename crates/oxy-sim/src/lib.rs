@@ -82,6 +82,10 @@ pub struct PatchDesc {
     pub material: MaterialParams,
     /// Frozen patches do not move (they still hold seams in place).
     pub frozen: bool,
+    /// Creases: mesh edges (patch indices) and the angle in radians the cloth
+    /// folds to there. Positive folds towards rest-space +Z, i.e. the side
+    /// from which `rest` is seen with x right and y up. Keep within ±170°.
+    pub folds: Vec<([u32; 2], f32)>,
 }
 
 /// Particles and triangles of one patch inside the world.
@@ -192,7 +196,7 @@ pub struct SimSettings {
     pub gravity_ramp: f32,
     /// Speed limit per particle, m/s (a stability guard).
     pub max_speed: f32,
-    /// Keep cloth from passing through cloth (after sewing finishes).
+    /// Keep cloth from passing through cloth.
     pub self_collision: bool,
     /// Distance cloth keeps from other cloth, metres.
     pub self_distance: f32,
@@ -228,7 +232,10 @@ struct Tri {
 struct Bend {
     /// Opposite vertices `x1`, `x2`, then the shared edge `x3 → x4`.
     v: [u32; 4],
+    /// Current rest angle; moves to `target` at [`FOLD_SPEED`].
     rest_angle: f32,
+    /// Authored crease angle, 0 for ordinary cloth.
+    target: f32,
     /// Compliance (1 / stiffness), rad²/J.
     compliance: f32,
 }
@@ -274,7 +281,7 @@ pub struct ClothWorld {
     /// Body triangle nearest to each particle at the last full query
     /// (`u32::MAX`: none in range).
     contact_tri: Vec<u32>,
-    /// Self-collision neighbourhoods (two hops over mesh edges and seam
+    /// Self-collision neighbourhoods (nearby cloth over mesh edges and seam
     /// links); rebuilt lazily after patches or seams are added.
     rings: Vec<Vec<u32>>,
     rings_stale: bool,
@@ -313,6 +320,11 @@ impl ClothWorld {
         // Edge (sorted) -> opposite vertex of the first triangle seen on it.
         let mut adjacency: std::collections::HashMap<(u32, u32), u32> =
             std::collections::HashMap::new();
+        let folds: std::collections::HashMap<(u32, u32), f32> = desc
+            .folds
+            .iter()
+            .map(|&([a, b], angle)| ((a.min(b), a.max(b)), angle))
+            .collect();
         for t in &desc.triangles {
             let [a, b, c] = t.map(|i| rest[i as usize]);
             let dm = Mat2::from_cols(b - a, c - a);
@@ -344,10 +356,22 @@ impl ClothWorld {
                             + desc.material.bend_weft * dir.y * dir.y;
                         let area_o = triangle_area(&rest, other, e0, e1);
                         let area_n = area;
+                        let v = [other, o, e0, e1];
+                        let fold = folds.get(&key).copied().unwrap_or(0.0);
+                        let (mut kb, mut rest_angle, mut target) = (kb, 0.0, 0.0);
+                        if fold != 0.0 {
+                            kb = kb.max(FOLD_RIGIDITY);
+                            target = fold * fold_side(v.map(|i| rest[i as usize]));
+                            // Start from the current shape, so a new crease
+                            // (or a resumed drape) does not snap.
+                            rest_angle = dihedral(v.map(|i| desc.positions[i as usize]))
+                                .map_or(0.0, |(angle, _)| angle);
+                        }
                         let k_hinge = 6.0 * kb * len * len / (area_o + area_n).max(1e-12);
                         self.bends.push(Bend {
-                            v: [other + base, o + base, e0 + base, e1 + base],
-                            rest_angle: 0.0,
+                            v: v.map(|i| i + base),
+                            rest_angle,
+                            target,
                             compliance: 1.0 / k_hinge.max(1e-12),
                         });
                     }
@@ -466,6 +490,11 @@ impl ClothWorld {
             };
         }
         self.x_prev.clone_from(&self.x);
+        for b in self.bends.iter_mut().filter(|b| b.target != 0.0) {
+            if let Some((angle, _)) = dihedral(b.v.map(|i| self.x[i as usize])) {
+                b.rest_angle = angle;
+            }
+        }
         for (s, &rest) in self.seams.iter_mut().zip(rests) {
             s.rest = rest;
         }
@@ -601,6 +630,7 @@ impl ClothWorld {
         let backup = (self.x.clone(), self.v.clone());
         let mut stats = StepStats::default();
 
+        self.turn_creases(dt);
         // Sewing: close seam gaps at a fixed speed.
         let shrink = self.settings.sewing_speed * dt;
         let mut sewing = false;
@@ -622,7 +652,7 @@ impl ClothWorld {
                 self.refresh_contacts();
             }
             if sub % SELF_REFRESH == 0 {
-                self.refresh_self_pairs(sewing);
+                self.refresh_self_pairs();
             }
             self.solve_membrane(h);
             self.solve_bending(h);
@@ -632,7 +662,7 @@ impl ClothWorld {
             // A second seam pass so friction cannot hold a seam open, then a
             // projection-only contact pass so it cannot pull cloth inside.
             self.solve_seams(h);
-            stats.self_contacts = self.solve_self();
+            stats.self_contacts = self.solve_self(h);
             self.solve_contacts(false);
             self.update_velocities(h);
         }
@@ -653,6 +683,23 @@ impl ClothWorld {
             .fold(0.0, f32::max);
         self.last = stats;
         stats
+    }
+
+    /// Move crease rest angles towards their targets.
+    fn turn_creases(&mut self, dt: f32) {
+        let turn = FOLD_SPEED * dt;
+        for bi in 0..self.bends.len() {
+            let b = self.bends[bi];
+            if b.target == 0.0 {
+                continue;
+            }
+            let Some((angle, _)) = dihedral(b.v.map(|i| self.x[i as usize])) else {
+                continue;
+            };
+            let next = b.rest_angle + (b.target - b.rest_angle).clamp(-turn, turn);
+            // Stay near the actual angle, which bounds the torque.
+            self.bends[bi].rest_angle = next.clamp(angle - FOLD_LAG, angle + FOLD_LAG);
+        }
     }
 
     fn seam_gap(&self, l: &SeamLink) -> f32 {
@@ -792,23 +839,37 @@ impl ClothWorld {
         }
     }
 
-    /// Cloth–cloth candidates near each particle (off while sewing).
-    fn refresh_self_pairs(&mut self, sewing: bool) {
+    /// Cloth–cloth candidates near each particle. Also while sewing: panels
+    /// placed folded have layers that would otherwise slip through each other
+    /// as their seams close.
+    fn refresh_self_pairs(&mut self) {
         self.self_pairs.clear();
-        if !self.settings.self_collision || sewing || self.tris.is_empty() {
+        if !self.settings.self_collision || self.tris.is_empty() {
             return;
         }
         let tris: Vec<[u32; 3]> = self.tris.iter().map(|t| t.v).collect();
         if self.rings_stale || self.rings.len() != self.x.len() {
-            let mut edges: Vec<(u32, u32)> =
+            let mut edges: Vec<(u32, u32, f32)> =
                 Vec::with_capacity(tris.len() * 3 + self.seams.len() * 2);
-            for t in &tris {
-                edges.extend([(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]);
+            for t in &self.tris {
+                let rest = t.dm_inv.inverse();
+                let (ab, ac) = (rest.x_axis, rest.y_axis);
+                let [a, b, c] = t.v;
+                edges.extend([
+                    (a, b, ab.length()),
+                    (b, c, (ac - ab).length()),
+                    (c, a, ac.length()),
+                ]);
             }
             for s in &self.seams {
-                edges.extend([(s.link.a, s.link.b), (s.link.a, s.link.c)]);
+                edges.extend([(s.link.a, s.link.b, 0.0), (s.link.a, s.link.c, 0.0)]);
             }
-            self.rings = self_collision::neighbourhoods(self.x.len(), &edges, SELF_RING_DEPTH);
+            self.rings = self_collision::neighbourhoods(
+                self.x.len(),
+                &edges,
+                SELF_RING_DEPTH,
+                SELF_NEAR * self.settings.self_distance,
+            );
             self.rings_stale = false;
         }
         let active: Vec<bool> = self.inv_mass.iter().map(|w| *w > 0.0).collect();
@@ -820,7 +881,12 @@ impl ClothWorld {
     }
 
     /// Push particles out to `self_distance` on their side of nearby triangles.
-    fn solve_self(&mut self) -> usize {
+    ///
+    /// Motion of this substep into the gap is undone in full. Cloth that was
+    /// already too close when the substep began separates at no more than
+    /// [`SELF_SEPARATION`]: closing the whole overlap at once would throw the
+    /// layers apart at several m/s, which folded cloth never recovers from.
+    fn solve_self(&mut self, h: f32) -> usize {
         let d0 = self.settings.self_distance;
         let mut count = 0;
         for k in 0..self.self_pairs.len() {
@@ -850,10 +916,17 @@ impl ClothWorld {
             if denom <= 1e-12 {
                 continue;
             }
-            let delta = (d0 - dist) / denom;
+            let start = {
+                let [a, b, c] = t.map(|i| self.x_prev[i as usize]);
+                (self.x_prev[p] - (a * w[0] + b * w[1] + c * w[2])).dot(n)
+            };
+            let close = (d0 - start).clamp(0.0, d0 - dist);
+            let ease = close.min(SELF_SEPARATION * h);
+            let delta = (d0 - dist - close + ease) / denom;
             self.x[p] += n * (delta * wp);
             for j in 0..3 {
-                self.x[t[j] as usize] -= n * (delta * wt[j] * w[j]);
+                let i = t[j] as usize;
+                self.x[i] -= n * (delta * wt[j] * w[j]);
             }
             count += 1;
         }
@@ -949,6 +1022,30 @@ const SELF_REFRESH: u32 = 5;
 /// Hops over mesh edges and seam links within which cloth does not
 /// self-collide (see `self_collision::neighbourhoods`).
 const SELF_RING_DEPTH: usize = 2;
+/// Cloth within this many `self_distance`s along the surface does not
+/// self-collide either: the two sides of a 165° crease are closer than
+/// `self_distance` for 1 / sin(7.5°) = 7.7 times that length.
+const SELF_NEAR: f32 = 8.0;
+/// How fast cloth that already overlaps separates, m/s.
+const SELF_SEPARATION: f32 = 0.2;
+
+/// How fast creases turn to their angle, rad/s.
+const FOLD_SPEED: f32 = 3.0;
+/// A crease pulls at most as if it were this far (radians) from its angle, so
+/// one that cannot turn gives way instead of tearing seams open.
+const FOLD_LAG: f32 = 0.5;
+/// Bending rigidity of a crease, N·m. Stiff enough that a pressed fold keeps
+/// its angle within 4% under a 12 cm jersey flap (see the crease test).
+const FOLD_RIGIDITY: f32 = 5e-4;
+
+/// Sign of [`dihedral`] when both wings `[x1, x2]` of the hinge
+/// `[x1, x2, x3, x4]` lift towards rest-space +Z.
+fn fold_side(rest: [Vec2; 4]) -> f32 {
+    let lift = 0.1 * (rest[3] - rest[2]).length();
+    let p = [lift, lift, 0.0, 0.0];
+    let hinge = std::array::from_fn(|i| rest[i].extend(p[i]));
+    dihedral(hinge).map_or(1.0, |(angle, _)| angle.signum())
+}
 
 fn triangle_area(rest: &[Vec2], a: u32, b: u32, c: u32) -> f32 {
     let (a, b, c) = (rest[a as usize], rest[b as usize], rest[c as usize]);

@@ -18,6 +18,8 @@ pub enum Issue {
         side_a: f64,
         side_b: f64,
     },
+    /// A crease leaves its piece or runs along its edge, so it cannot fold.
+    FoldOutsidePiece(LineId),
     /// An entity refers to something that does not exist.
     DanglingReference(String),
 }
@@ -56,6 +58,14 @@ pub fn lint(p: &Pattern) -> Vec<Issue> {
             None => out.push(Issue::DanglingReference(format!("{id} vertices"))),
             Some(l) if l < 1e-6 => out.push(Issue::ZeroLengthEdge(id)),
             Some(_) => {}
+        }
+    }
+    for (id, l) in p.lines() {
+        if l.kind == LineKind::Fold
+            && l.fold_angle != 0.0
+            && crate::mesh::fold_points(p, id, &p.outline_polygon_local(l.piece, 1e-4)).is_none()
+        {
+            out.push(Issue::FoldOutsidePiece(id));
         }
     }
     for (id, s) in p.seams() {
@@ -146,9 +156,11 @@ pub fn validate_structure(p: &Pattern) -> Result<(), String> {
         }
     }
     for (id, l) in p.lines() {
-        let ok = p.piece(l.piece).is_some() && l.curve.control_points().into_iter().all(finite);
+        let ok = p.piece(l.piece).is_some()
+            && l.curve.control_points().into_iter().all(finite)
+            && l.fold_angle.abs() <= MAX_FOLD_ANGLE + 1e-9;
         if !ok {
-            return Err(format!("{id}: missing piece or non-finite curve"));
+            return Err(format!("{id}: missing piece, bad curve or fold angle"));
         }
     }
     for (id, s) in p.seams() {

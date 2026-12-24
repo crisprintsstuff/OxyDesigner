@@ -99,8 +99,8 @@ Notes:
 | `MoveVertices`, `MoveEdges`, `TransformPieces` | With snapping & constraints |
 | `SetEdgeShape` | Line↔curve, move control points |
 | `SplitEdge(t)`, `MergeVertex` | Add/remove points |
-| `AddInternalLine`, `AddInternalShape` | Inside piece |
-| `CreateDart` | Cut a dart (wedge) into an outline or as an internal dart |
+| `AddInternalLine`, `SetLineCurve`, `SetLineFold`, `DeleteInternalLines` | Creases and guides inside a piece (closed shapes are planned) |
+| `CreateDart` | Cut a wedge into an edge and sew its legs. Seams on the edge keep their remaining parts; internal (two-ended) darts are planned |
 | `Pleat` | Generate fold lines + folded tucks from parameters |
 | `CutPiece(line)`, `MergePieces(seam)` | Topology changes |
 | `MirrorPiece` / `UnfoldSymmetric` | Create linked mirrored pieces; symmetric editing |
@@ -153,10 +153,12 @@ particle distance `d`.
    input angles, but it applies the rule at any input vertex, including a
    straight 180° sample point. Seam-matching samples across pieces
    (SIMULATION §6) are added with P2.6.
-2. **Constraints:** the outline (and holes) are constraint loops. Internal
-   lines are added as plain vertices during refinement and constrained
+2. **Constraints:** the outline (and holes) are constraint loops. Folds
+   (guides are not meshed) are added as plain vertices during refinement and constrained
    afterwards, because spade decides inside/outside from the parity of
    constraint crossings, which an internal line would flip.
+   A fold end within `d/4` of the outline is moved onto it and becomes a
+   required boundary sample, so the crease runs right to the edge.
 3. **CDT + refinement** (`oxy_mesh::region`): constrained Delaunay
    triangulation (`spade`) refined to a 25° minimum angle with a maximum
    triangle area of `1.3 · √3/4 · d²`. That puts the *mean* edge length near
@@ -179,8 +181,8 @@ corner.
    (Phase 7, for export quality).
 6. **Output:** `PieceMesh { positions, triangles, boundary: [(vertex, edge,
    u)], lines: [(LineId, vertices)], skipped_lines, refinement_complete }`
-   with `uvs()` (rest position in metres). Internal lines that leave the
-   piece or come within `d/4` of its edge are skipped and reported.
+   with `uvs()` (rest position in metres). Folds that leave the
+   piece or run along its edge within `d/4` are skipped and reported.
 
 UVs: by default `uv = rest_pos` transformed by the per-piece texture transform
 (in metres → texture tiles via fabric texture size). Atlas packing for export
@@ -218,6 +220,7 @@ create a new piece from the flattened boundary.
 
 The pattern linter runs continuously and shows warnings:
 - self-intersecting outline, zero-length edges
+- creases that leave their piece or run along its edge
 - seam sides differing in length by more than a tolerance (unless gathering is set)
 - seams across the same piece edge overlapping
 - pieces without fabric, or with grainline missing

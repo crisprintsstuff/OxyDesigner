@@ -582,7 +582,173 @@ pub fn add_internal_line(
     if rec.piece(piece).is_none() {
         return Err(missing(piece));
     }
-    Ok(rec.insert_line(InternalLine { piece, curve, kind }))
+    validate_line(&curve)?;
+    Ok(rec.insert_line(InternalLine {
+        piece,
+        curve,
+        kind,
+        fold_angle: 0.0,
+    }))
+}
+
+fn validate_line(curve: &Curve2) -> Result<(), EditError> {
+    if !curve.control_points().iter().all(|p| p.is_finite()) || curve.length() < 1e-3 {
+        return Err(EditError::InvalidParameter(
+            "an internal line must be at least 1 mm long".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Reshape an internal line (piece-local).
+pub fn set_line_curve(
+    rec: &mut Recorder<'_>,
+    line: LineId,
+    curve: Curve2,
+) -> Result<(), EditError> {
+    validate_line(&curve)?;
+    rec.line_mut(line).ok_or_else(|| missing(line))?.curve = curve;
+    Ok(())
+}
+
+/// Turn a line into a crease of `angle` radians, or a drawing guide.
+pub fn set_line_fold(
+    rec: &mut Recorder<'_>,
+    line: LineId,
+    kind: LineKind,
+    angle: f64,
+) -> Result<(), EditError> {
+    let limit = MAX_FOLD_ANGLE + 1e-9;
+    if !(-limit..=limit).contains(&angle) {
+        return Err(EditError::InvalidParameter(
+            "fold angles must be within ±170°".into(),
+        ));
+    }
+    let l = rec.line_mut(line).ok_or_else(|| missing(line))?;
+    l.kind = kind;
+    l.fold_angle = angle;
+    Ok(())
+}
+
+/// A wedge to cut from an outline edge and sew shut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dart {
+    pub edge: EdgeId,
+    /// Middle of the opening, normalised arc length from vertex `a`.
+    pub u: f64,
+    /// Opening along the edge, metres.
+    pub width: f64,
+    /// Tip inside the piece, piece-local.
+    pub apex: DVec2,
+}
+
+impl Dart {
+    /// The two ends of the opening as normalised arc length, if it fits on
+    /// the edge with at least 1 mm to spare at both corners.
+    pub fn opening(&self, pattern: &crate::Pattern) -> Result<(f64, f64), EditError> {
+        let len = pattern
+            .edge_length(self.edge)
+            .ok_or_else(|| missing(self.edge))?;
+        let bad = |m: &str| Err(EditError::InvalidParameter(m.into()));
+        if !(self.width >= 1e-3 && self.width.is_finite() && self.apex.is_finite()) {
+            return bad("a dart must be at least 1 mm wide");
+        }
+        let half = 0.5 * self.width / len;
+        let (u0, u1) = (self.u - half, self.u + half);
+        let margin = 1e-3 / len;
+        if !(u0 >= margin && u1 <= 1.0 - margin) {
+            return bad("the dart opening does not fit on that edge");
+        }
+        Ok((u0, u1))
+    }
+}
+
+/// Cut a dart: the opening on the edge is replaced by two legs meeting at
+/// the tip, and the legs are sewn together. Seams on the edge keep their
+/// remaining parts, so a side seam stays sewn on both sides of the dart; a
+/// seam left without any part is removed. Returns the seam closing the dart.
+pub fn create_dart(rec: &mut Recorder<'_>, dart: Dart) -> Result<SeamId, EditError> {
+    let (u0, u1) = dart.opening(rec.pattern())?;
+    let edge = rec.edge(dart.edge).ok_or_else(|| missing(dart.edge))?;
+    let (piece, allowance) = (edge.piece, edge.seam_allowance);
+    if !polygon::point_in_polygon(dart.apex, &rec.pattern().outline_polygon_local(piece, 1e-4)) {
+        return Err(EditError::InvalidParameter(
+            "the dart tip must be inside the piece".into(),
+        ));
+    }
+
+    // `edge` keeps [0, u0]; `mid` is the opening; a third edge keeps [u1, 1].
+    let start = split_edge(rec, dart.edge, u0)?;
+    let mid = rec
+        .pattern()
+        .piece_edges(piece)
+        .into_iter()
+        .find(|&e| rec.edge(e).is_some_and(|e| e.a == start))
+        .expect("the split created an edge starting at the new vertex");
+    let end = split_edge(rec, mid, (u1 - u0) / (1.0 - u0))?;
+    for v in [start, end] {
+        rec.vertex_mut(v).expect("just created").kind = VertexKind::Corner;
+    }
+    let apex = rec.insert_vertex(Vertex {
+        piece,
+        pos: dart.apex,
+        kind: VertexKind::Corner,
+    });
+    let mut leg = |a, b| {
+        rec.insert_edge(Edge {
+            piece,
+            a,
+            b,
+            shape: EdgeShape::Line,
+            seam_allowance: allowance,
+            notches: Vec::new(),
+        })
+    };
+    let (first, second) = (leg(start, apex), leg(apex, end));
+
+    let outline = &mut rec.piece_mut(piece).expect("edge owner exists").outline;
+    let at = outline
+        .iter()
+        .position(|o| o.edge == mid)
+        .expect("the opening is on the outline");
+    let reversed = outline[at].reversed;
+    let mut legs = [first, second].map(|edge| OutlineEdge { edge, reversed });
+    if reversed {
+        legs.reverse();
+    }
+    outline.splice(at..=at, legs);
+
+    // The opening is cut away: take it out of any seam that used it.
+    let touched: Vec<SeamId> = rec
+        .pattern()
+        .seams()
+        .filter(|(_, s)| s.side_a.iter().chain(&s.side_b).any(|g| g.edge == mid))
+        .map(|(id, _)| id)
+        .collect();
+    for id in touched {
+        let seam = rec.seam_mut(id).expect("exists");
+        seam.side_a.retain(|g| g.edge != mid);
+        seam.side_b.retain(|g| g.edge != mid);
+        if seam.side_a.is_empty() || seam.side_b.is_empty() {
+            rec.remove_seam(id);
+        }
+    }
+    rec.remove_edge(mid);
+
+    if polygon::polygon_self_intersects(&rec.pattern().outline_polygon_local(piece, 1e-4)) {
+        return Err(EditError::SelfIntersecting);
+    }
+    // Both legs run from the opening to the tip.
+    add_seam(
+        rec,
+        vec![SeamSegment::whole(first)],
+        vec![SeamSegment {
+            edge: second,
+            u0: 1.0,
+            u1: 0.0,
+        }],
+        false,
+    )
 }
 
 pub fn delete_internal_line(rec: &mut Recorder<'_>, line: LineId) -> Result<(), EditError> {

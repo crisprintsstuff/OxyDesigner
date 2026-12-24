@@ -1,6 +1,6 @@
 # OxyDesigner roadmap
 
-*Last updated 2026-12-11 · v0.0.1 pre-alpha*
+*Last updated 2026-12-24 · v0.0.1 pre-alpha*
 
 Our goal is **functional feature parity with both CLO and Marvelous Designer**.
 A pattern maker should be able to produce a graded, sewable pattern. A character
@@ -41,7 +41,10 @@ Phase 2 includes [authored scene data](adr/0009-fitting-scene.md) and
 [live remeshing](TESTING_AND_VALIDATION.md#phase-2-live-remeshing).
 [Save and resume](TESTING_AND_VALIDATION.md#phase-2-snapshot-restore) passes
 the M2 cuff workflow. Phase 3 now includes [partial sewing](TESTING_AND_VALIDATION.md#partial-sewing).
-Notch matching and explicit ease controls are next for sewing.
+[Internal lines and darts](TESTING_AND_VALIDATION.md#internal-lines-and-darts)
+cover creases, turned-up cuffs and hems, and darts cut from an edge.
+Notch matching and explicit ease controls are next for sewing, linked
+mirroring for drafting.
 
 ## Delivery sequence
 

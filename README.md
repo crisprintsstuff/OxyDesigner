@@ -137,7 +137,13 @@ canvas switches tools (hotkeys in brackets): **Select** (`V`) clicks to select
 pieces or points (Shift/Ctrl adds), drags them, drags curve handles, and
 box-selects on empty space; **Polygon** (`P`), **Rectangle** (`R`) and
 **Ellipse** (`E`) draw new pieces; **Add point** (`A`) splits an edge;
-**Bend** (`B`) curves an edge through the cursor. Points snap to corners,
+**Bend** (`B`) curves an edge or internal line through the cursor;
+**Internal line** (`L`) places a line inside a piece with two clicks;
+**Dart** (`D`) cuts a dart from an edge to where you release and sews it shut
+(type `30x100` over an edge for an exact width and depth). Select an internal
+line to set its fold angle, or make it a guide that leaves the cloth alone.
+For a cuff or hem, draw the line from edge to edge, set the angle, then reset
+the drape so the panel starts folded. Points snap to corners, line ends,
 edge midpoints, edges and a 10 mm grid (hold Alt to disable; Shift gives
 15° steps). While drawing, type a length in mm (or `300x200` for a
 rectangle) and press Enter. Right/middle-drag pans, scroll zooms at the

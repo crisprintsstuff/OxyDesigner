@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oxy_collision::TriangleBvh;
 use oxy_material::Fabric;
-use oxy_math::{Aabb2, DVec2, Vec2, Vec3};
+use oxy_math::{Aabb2, DVec2, DVec3, Vec2, Vec3};
 use oxy_pattern::mesh::{PieceMesh, mesh_piece};
 use oxy_pattern::{EdgeId, Pattern, PieceId, SeamSegment};
 use oxy_sim::{ClothWorld, MaterialParams, PatchDesc, SidePoint, SimSettings, pair_sides};
@@ -170,16 +170,65 @@ pub fn material_params(f: &Fabric) -> MaterialParams {
     }
 }
 
-/// Arranged 3D positions of a meshed piece.
+/// Arranged 3D positions of a meshed piece, folded along its creases.
 pub fn arranged_positions(pattern: &Pattern, piece: PieceId, mesh: &PieceMesh) -> Vec<Vec3> {
+    pattern
+        .piece(piece)
+        .map(|p| place_mesh(pattern, p.transform, p.arrangement, mesh))
+        .unwrap_or_default()
+}
+
+/// Preview of a piece at another arrangement. `rest` are its current mesh
+/// vertices, so an unfolded piece needs no meshing.
+pub fn preview_positions(
+    pattern: &Pattern,
+    piece: PieceId,
+    arrangement: oxy_pattern::Arrangement,
+    rest: impl Iterator<Item = DVec2>,
+) -> Vec<Vec3> {
     let Some(p) = pattern.piece(piece) else {
         return Vec::new();
     };
-    place_points(p.transform, p.arrangement, mesh.positions.iter().copied())
+    let flat = place_points(p.transform, arrangement, rest);
+    let creased = pattern
+        .lines()
+        .any(|(_, l)| l.piece == piece && l.fold_angle != 0.0);
+    match creased.then(|| mesh_piece(pattern, piece)) {
+        Some(Ok(mesh)) if mesh.positions.len() == flat.len() => {
+            place_mesh(pattern, p.transform, arrangement, &mesh)
+        }
+        _ => flat,
+    }
 }
 
-/// Place local rest points (metres) for both the worker and paused drag preview.
-pub fn place_points(
+fn place_mesh(
+    pattern: &Pattern,
+    transform: oxy_math::Transform2,
+    arrangement: oxy_pattern::Arrangement,
+    mesh: &PieceMesh,
+) -> Vec<Vec3> {
+    let flat = place_points(transform, arrangement, mesh.positions.iter().copied());
+    let Some(folded) = crate::fold::folded(pattern, mesh) else {
+        return flat;
+    };
+    // Folded parts lie over the arranged surface, off it along its normal.
+    let oriented = |q: DVec2| transform.apply_vector(q);
+    let centre = Aabb2::from_points(mesh.positions.iter().map(|q| oriented(*q))).center();
+    folded
+        .into_iter()
+        .map(|q| {
+            let at = oriented(q.truncate()) - centre;
+            let place = |d: DVec2| DVec3::from_array(arrangement.place(at + d));
+            let e = 1e-4;
+            let along = |d: DVec2| place(d * e) - place(d * -e);
+            let normal = along(DVec2::X).cross(along(DVec2::Y)).normalize_or_zero();
+            (place(DVec2::ZERO) + normal * q.z).as_vec3()
+        })
+        .collect()
+}
+
+/// Place flat local rest points (metres).
+fn place_points(
     transform: oxy_math::Transform2,
     arrangement: oxy_pattern::Arrangement,
     points: impl Iterator<Item = oxy_math::DVec2>,
@@ -193,6 +242,18 @@ pub fn place_points(
             let [x, y, z] = arrangement.place(q - centre);
             Vec3::new(x as f32, y as f32, z as f32)
         })
+        .collect()
+}
+
+/// Creased mesh edges of a piece. Positive angles fold towards the outside of
+/// the garment; placing a mirrored piece swaps the sides of its rest shape.
+fn folds(pattern: &Pattern, mesh: &PieceMesh, mirrored: bool) -> Vec<([u32; 2], f32)> {
+    let side = if mirrored { -1.0 } else { 1.0 };
+    mesh.lines
+        .iter()
+        .filter_map(|(id, verts)| Some((pattern.line(*id)?.fold_angle * side, verts)))
+        .filter(|(angle, _)| *angle != 0.0)
+        .flat_map(|(angle, verts)| verts.windows(2).map(move |w| ([w[0], w[1]], angle as f32)))
         .collect()
 }
 
@@ -295,6 +356,7 @@ fn assemble(
             triangles: mesh.triangles.clone(),
             material: material_params(&fabric),
             frozen: piece.flags.frozen,
+            folds: folds(pattern, &mesh, piece.transform.mirrored),
         });
         if let Some(v) = motion {
             world.restore_motion(patch, &v);
@@ -654,6 +716,182 @@ mod tests {
                 near_arm * 10 >= n * 9,
                 "sleeve {i}: only {near_arm}/{n} near its arm"
             );
+        }
+    }
+
+    /// How far a crease 6 cm above the hem turns the hem away from the body
+    /// (metres; negative is towards it). No gravity: only the fold acts.
+    fn folded_hem(back: bool, mirrored: bool, angle: f64) -> f32 {
+        use crate::PatternCommand as C;
+        let mut doc = crate::Document::default();
+        let mut transform = oxy_math::Transform2::IDENTITY;
+        transform.mirrored = mirrored;
+        doc.execute(&C::CreateRectangle {
+            name: "panel".into(),
+            size: DVec2::new(0.2, 0.3),
+            transform,
+        })
+        .unwrap();
+        let id = doc.pattern().pieces().next().unwrap().0;
+        let outwards = if back { -1.0 } else { 1.0 };
+        doc.execute(&C::SetArrangement(
+            id,
+            oxy_pattern::Arrangement {
+                angle: if back { std::f64::consts::PI } else { 0.0 },
+                height: 1.0,
+                radius: 0.2,
+                offset: 0.0,
+                axis: DVec2::ZERO,
+                wrap: false,
+                tilt: 0.0,
+                orientation: Default::default(),
+            },
+        ))
+        .unwrap();
+        let crease = oxy_math::Curve2::line(DVec2::new(0.0, 0.06), DVec2::new(0.2, 0.06));
+        doc.execute(&C::AddInternalLine(id, crease, oxy_pattern::LineKind::Fold))
+            .unwrap();
+        let line = doc.pattern().lines().next().unwrap().0;
+        doc.execute(&C::SetLineFold(line, oxy_pattern::LineKind::Fold, angle))
+            .unwrap();
+        let mut d = build(
+            doc.pattern(),
+            SimSettings {
+                gravity: Vec3::ZERO,
+                floor: false,
+                ..SimSettings::default()
+            },
+            None,
+            &BTreeMap::new(),
+        );
+        let rest = d.pieces[0].mesh.positions.clone();
+        for (i, q) in rest.iter().enumerate() {
+            d.world.set_pinned(i as u32, q.y > 0.299);
+        }
+        for _ in 0..90 {
+            d.world.step(1.0 / 60.0);
+        }
+        let mean = |y: f64| {
+            let z: Vec<f32> = rest
+                .iter()
+                .zip(d.world.positions())
+                .filter(|(q, _)| (q.y - y).abs() < 1e-6)
+                .map(|(_, x)| x.z)
+                .collect();
+            z.iter().sum::<f32>() / z.len() as f32
+        };
+        (mean(0.0) - mean(0.06)) * outwards as f32
+    }
+
+    #[test]
+    fn positive_folds_turn_outwards_on_front_back_and_mirrored_panels() {
+        for (back, mirrored) in [(false, false), (true, false), (false, true), (true, true)] {
+            let out = folded_hem(back, mirrored, 1.5);
+            let inwards = folded_hem(back, mirrored, -1.5);
+            assert!(
+                out > 0.05 && inwards < -0.05,
+                "back {back} mirrored {mirrored}: {out} {inwards}"
+            );
+        }
+    }
+
+    /// Turned-up cuffs: both sleeves folded outwards 4 cm above the hem, with
+    /// the crease running through the sleeve seam.
+    #[test]
+    fn sleeve_cuffs_turn_up_on_the_arm() {
+        use crate::PatternCommand as C;
+        let mut doc = sample::t_shirt();
+        let sleeves: Vec<_> = doc
+            .pattern()
+            .pieces()
+            .filter(|(_, p)| p.name.contains("sleeve"))
+            .map(|(id, _)| id)
+            .collect();
+        for &id in &sleeves {
+            doc.execute(&C::SetParticleDistance(id, 0.012)).unwrap();
+            let b = Aabb2::from_points(doc.pattern().outline_polygon_local(id, 1e-3));
+            let crease =
+                oxy_math::Curve2::line(DVec2::new(b.min.x, 0.04), DVec2::new(b.max.x, 0.04));
+            doc.execute(&C::AddInternalLine(id, crease, oxy_pattern::LineKind::Fold))
+                .unwrap();
+            let line = doc.pattern().lines().last().unwrap().0;
+            let angle = 165f64.to_radians();
+            doc.execute(&C::SetLineFold(line, oxy_pattern::LineKind::Fold, angle))
+                .unwrap();
+        }
+        let fig = oxy_mesh::primitives::placeholder_figure();
+        let body = Some(TriangleBvh::new(&fig.positions, &fig.triangles));
+        let mut d = build(
+            doc.pattern(),
+            SimSettings::default(),
+            body,
+            &BTreeMap::new(),
+        );
+        assert_eq!(d.skipped_seams, 0);
+        let mut stats = d.world.step(1.0 / 60.0);
+        for _ in 0..269 {
+            stats = d.world.step(1.0 / 60.0);
+        }
+        for (i, dp) in d.pieces.iter().enumerate() {
+            if !sleeves.contains(&dp.piece) {
+                continue;
+            }
+            assert!(dp.mesh.skipped_lines.is_empty());
+            // Height along the arm: the hem ends up above the crease.
+            let mean = |y: f64| {
+                let h: Vec<f32> = dp
+                    .mesh
+                    .positions
+                    .iter()
+                    .zip(d.piece_positions(i))
+                    .filter(|(q, _)| (q.y - y).abs() < 1e-6)
+                    .map(|(_, x)| x.y)
+                    .collect();
+                h.iter().sum::<f32>() / h.len() as f32
+            };
+            let rise = mean(0.0) - mean(0.04);
+            println!("cuff rises {rise:.4} m, {stats:?}");
+            assert!(rise > 0.02, "cuff {i} rises {rise}");
+        }
+        assert!(stats.max_seam_gap < 0.005, "{stats:?}");
+    }
+
+    /// Waist darts in a sewn hem close, both in a fresh build and when cut
+    /// into a garment that is already draped.
+    #[test]
+    fn darts_close_in_a_fresh_and_in_a_live_drape() {
+        let mut doc = sample::tank_top();
+        let fig = oxy_mesh::primitives::placeholder_figure();
+        let body = || Some(TriangleBvh::new(&fig.positions, &fig.triangles));
+        let settings = SimSettings::default();
+        let mut live = build(doc.pattern(), settings, body(), &BTreeMap::new());
+        for _ in 0..120 {
+            live.world.step(1.0 / 60.0);
+        }
+        let ids: Vec<_> = doc.pattern().pieces().map(|(id, _)| id).collect();
+        for &id in &ids {
+            let edge = doc.pattern().piece_edges(id)[0];
+            let base = doc.pattern().point_on_edge(edge, 0.5).unwrap();
+            doc.execute(&crate::PatternCommand::CreateDart(oxy_pattern::Dart {
+                edge,
+                u: 0.5,
+                width: 0.04,
+                apex: base + DVec2::new(0.0, 0.2),
+            }))
+            .unwrap();
+        }
+        let dirty = ids.into_iter().collect();
+        let mut live = rebuild(doc.pattern(), settings, body(), &live, &dirty);
+        let mut fresh = build(doc.pattern(), settings, body(), &BTreeMap::new());
+        for d in [&mut live, &mut fresh] {
+            assert!(d.skipped.is_empty() && d.skipped_seams == 0);
+            let mut stats = d.world.step(1.0 / 60.0);
+            for _ in 0..239 {
+                stats = d.world.step(1.0 / 60.0);
+                assert!(!stats.rolled_back);
+            }
+            println!("darted tank top: {stats:?}");
+            assert!(stats.max_seam_gap < 0.005, "{stats:?}");
         }
     }
 

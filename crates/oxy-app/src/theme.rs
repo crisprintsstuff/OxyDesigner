@@ -297,6 +297,10 @@ pub enum Icon {
     /// Needle and stitches.
     Sew,
     /// Four-way arrows: grab and drag cloth.
+    /// A crease: a dashed line across cloth.
+    Line,
+    /// A wedge cut into an edge.
+    Dart,
     Grab,
     Pin,
     Play,
@@ -316,7 +320,7 @@ pub enum Icon {
 
 #[cfg(test)]
 impl Icon {
-    pub const ALL: [Icon; 19] = [
+    pub const ALL: [Icon; 21] = [
         Icon::Select,
         Icon::Polygon,
         Icon::Rectangle,
@@ -324,6 +328,8 @@ impl Icon {
         Icon::AddPoint,
         Icon::Bend,
         Icon::Sew,
+        Icon::Line,
+        Icon::Dart,
         Icon::Grab,
         Icon::Pin,
         Icon::Play,
@@ -407,6 +413,21 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 let x = -0.34 + k as f32 * 0.22;
                 line(p(x, 0.36), p(x + 0.12, 0.36));
             }
+        }
+        Icon::Line => {
+            // Two halves of cloth either side of a dashed crease.
+            for y in [-1.0, 1.0] {
+                line(p(-0.26, 0.32 * y), p(0.26, 0.32 * y));
+            }
+            for x in [-0.34, -0.06, 0.22] {
+                line(p(x, 0.0), p(x + 0.12, 0.0));
+            }
+        }
+        Icon::Dart => {
+            line(p(-0.36, 0.28), p(-0.14, 0.28));
+            line(p(-0.14, 0.28), p(0.0, -0.32));
+            line(p(0.0, -0.32), p(0.14, 0.28));
+            line(p(0.14, 0.28), p(0.36, 0.28));
         }
         Icon::Grab => {
             let d = 0.32;

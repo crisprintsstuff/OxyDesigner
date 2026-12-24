@@ -69,7 +69,13 @@ pub enum PatternCommand {
     SetSeamAllowance(Vec<EdgeId>, Option<f64>),
     AddNotch(EdgeId, f64),
     AddInternalLine(PieceId, Curve2, LineKind),
-    DeleteInternalLine(LineId),
+    DeleteInternalLines(Vec<LineId>),
+    /// Move or reshape an internal line (piece-local curve).
+    SetLineCurve(LineId, Curve2),
+    /// Crease angle in radians, or turn a line into a guide.
+    SetLineFold(LineId, LineKind, f64),
+    /// Cut a wedge from an edge and sew its legs together.
+    CreateDart(Dart),
     AddSeam {
         side_a: Vec<SeamSegment>,
         side_b: Vec<SeamSegment>,
@@ -114,7 +120,10 @@ impl Command for PatternCommand {
             SetSeamAllowance(..) => "Set seam allowance",
             AddNotch(..) => "Add notch",
             AddInternalLine(..) => "Add internal line",
-            DeleteInternalLine(..) => "Delete internal line",
+            DeleteInternalLines(..) => "Delete internal line",
+            SetLineCurve(..) => "Move internal line",
+            SetLineFold(..) => "Set fold",
+            CreateDart(..) => "Add dart",
             AddSeam { .. } => "Sew",
             SetSeamRange { .. } => "Edit sewing range",
             DeleteSeam(..) => "Delete seam",
@@ -190,7 +199,12 @@ impl Command for PatternCommand {
             SetSeamAllowance(es, w) => ops::set_seam_allowance(rec, es, *w),
             AddNotch(e, u) => ops::add_notch(rec, *e, *u),
             AddInternalLine(p, c, k) => ops::add_internal_line(rec, *p, *c, *k).map(drop),
-            DeleteInternalLine(l) => ops::delete_internal_line(rec, *l),
+            DeleteInternalLines(ids) => ids
+                .iter()
+                .try_for_each(|&l| ops::delete_internal_line(rec, l)),
+            SetLineCurve(l, c) => ops::set_line_curve(rec, *l, *c),
+            SetLineFold(l, k, a) => ops::set_line_fold(rec, *l, *k, *a),
+            CreateDart(d) => ops::create_dart(rec, *d).map(drop),
             AddSeam {
                 side_a,
                 side_b,
@@ -214,6 +228,8 @@ impl Command for PatternCommand {
             TranslatePieces(ids, _) => Some(format!("translate {ids:?}")),
             MoveVertices(ids, _) => Some(format!("move {ids:?}")),
             SetEdgeShape(e, _) => Some(format!("shape {e:?}")),
+            SetLineCurve(l, _) => Some(format!("line {l:?}")),
+            SetLineFold(l, k, _) => Some(format!("fold {l:?} {k:?}")),
             SetTransform(p, _) => Some(format!("transform {p:?}")),
             SetSimulation(_) => Some("simulation".into()),
             // Slider drags in the inspector.

@@ -2,7 +2,7 @@
 
 use oxy_doc::{Command, DocEvent, Document, PatternCommand as C, SelItem};
 use oxy_math::{Curve2, DVec2, Transform2};
-use oxy_pattern::{LineKind, Pattern, SeamSegment};
+use oxy_pattern::{Dart, LineKind, Pattern, SeamSegment};
 use proptest::prelude::*;
 
 fn v(x: f64, y: f64) -> DVec2 {
@@ -123,6 +123,10 @@ enum Op {
     Notch(usize, f64),
     Grain(usize, f64),
     Line(usize),
+    MoveLine(usize, f64, f64),
+    Fold(usize, f64),
+    DeleteLine(usize),
+    Dart(usize, f64, f64, f64, f64),
     Sew(usize, usize),
     Undo,
     Redo,
@@ -143,6 +147,17 @@ fn op() -> impl Strategy<Value = Op> {
         (any::<usize>(), 0.0..1.0f64).prop_map(|(i, u)| Op::Notch(i, u)),
         (any::<usize>(), c.clone()).prop_map(|(i, a)| Op::Grain(i, a)),
         any::<usize>().prop_map(Op::Line),
+        (any::<usize>(), c.clone(), c.clone()).prop_map(|(i, x, y)| Op::MoveLine(i, x, y)),
+        (any::<usize>(), -2.9..2.9f64).prop_map(|(i, a)| Op::Fold(i, a)),
+        any::<usize>().prop_map(Op::DeleteLine),
+        (
+            any::<usize>(),
+            0.1..0.9f64,
+            0.005..0.05f64,
+            0.0..1.0f64,
+            0.0..1.0f64
+        )
+            .prop_map(|(i, u, w, x, y)| Op::Dart(i, u, w, x, y)),
         (any::<usize>(), any::<usize>()).prop_map(|(a, b)| Op::Sew(a, b)),
         Just(Op::Undo),
         Just(Op::Redo),
@@ -158,6 +173,7 @@ fn resolve(p: &Pattern, op: &Op) -> Option<C> {
     let pieces: Vec<_> = p.pieces().map(|(id, _)| id).collect();
     let edges: Vec<_> = p.edges().map(|(id, _)| id).collect();
     let verts: Vec<_> = p.vertices().map(|(id, _)| id).collect();
+    let lines: Vec<_> = p.lines().map(|(id, _)| id).collect();
     Some(match *op {
         Op::Rect(w, h, x, y) => C::CreateRectangle {
             name: "r".into(),
@@ -180,6 +196,23 @@ fn resolve(p: &Pattern, op: &Op) -> Option<C> {
             Curve2::line(v(0.0, 0.0), v(0.01, 0.01)),
             LineKind::Fold,
         ),
+        Op::MoveLine(i, x, y) => C::SetLineCurve(
+            pick(&lines, i)?,
+            Curve2::quad(v(0.0, 0.0), v(x, y), v(0.1, y)),
+        ),
+        Op::Fold(i, a) => C::SetLineFold(pick(&lines, i)?, LineKind::Fold, a),
+        Op::DeleteLine(i) => C::DeleteInternalLines(vec![pick(&lines, i)?]),
+        Op::Dart(i, u, width, x, y) => {
+            let edge = pick(&edges, i)?;
+            let polygon = p.outline_polygon_local(p.edge(edge)?.piece, 1e-3);
+            let bounds = oxy_math::Aabb2::from_points(polygon);
+            C::CreateDart(Dart {
+                edge,
+                u,
+                width,
+                apex: bounds.min + bounds.size() * v(x, y),
+            })
+        }
         Op::Sew(a, b) => C::AddSeam {
             side_a: vec![SeamSegment::whole(pick(&edges, a)?)],
             side_b: vec![SeamSegment::whole(pick(&edges, b)?)],
@@ -238,6 +271,7 @@ proptest! {
                 oxy_pattern::lint::Issue::SeamLengthMismatch { .. }
                     | oxy_pattern::lint::Issue::SelfIntersecting(_)
                     | oxy_pattern::lint::Issue::ZeroLengthEdge(_)
+                    | oxy_pattern::lint::Issue::FoldOutsidePiece(_)
             )), "structural issue: {:?}", oxy_pattern::lint::lint(doc.pattern()));
         }
 
@@ -270,4 +304,35 @@ fn clicks_share_selection_without_changing_the_pattern() {
     assert!(doc.selection.is_empty());
     assert_eq!(doc.drain_events(), vec![DocEvent::SelectionChanged; 4]);
     assert_eq!(dirty, doc.is_dirty());
+}
+
+#[test]
+fn a_dart_is_one_undo_step_and_a_refused_one_changes_nothing() {
+    let mut doc = oxy_doc::sample::tank_top();
+    let before = doc.pattern().clone();
+    let (piece, _) = before.pieces().next().unwrap();
+    let dart = Dart {
+        edge: before.piece_edges(piece)[0],
+        u: 0.5,
+        width: 0.03,
+        apex: v(0.0, 0.1),
+    };
+    let steps = doc.history().labels().0.len();
+    let centre = before.point_on_edge(dart.edge, 0.5).unwrap();
+    let dart = Dart {
+        apex: centre + v(0.0, 0.1),
+        ..dart
+    };
+    doc.execute(&C::CreateDart(dart)).unwrap();
+    assert_eq!(doc.history().labels().0.len(), steps + 1);
+    assert_eq!(doc.pattern().seams().count(), before.seams().count() + 1);
+    let cut = doc.pattern().clone();
+    let far = Dart {
+        apex: centre - v(0.0, 0.1),
+        ..dart
+    };
+    assert!(doc.execute(&C::CreateDart(far)).is_err());
+    assert_eq!(doc.pattern(), &cut);
+    doc.undo();
+    assert_eq!(doc.pattern(), &before);
 }
