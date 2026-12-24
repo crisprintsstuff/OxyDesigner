@@ -138,7 +138,11 @@ Dihedral-angle constraint per interior edge, with an optional rest angle:
   `|e|² / (A₁ + A₂)` so behaviour is consistent across mesh resolutions.
 - Anisotropic bending: stiffness interpolated between `bend_warp` and
   `bend_weft` from the edge direction in rest space.
-- Fold lines set `θ_rest` (signed fold angle) and a fold-stiffness override.
+- Fold lines set `θ_rest` (signed fold angle, positive outwards, at most
+  170°) and raise the bending rigidity to at least 5·10⁻⁴ N·m, which holds a
+  12 cm jersey flap within 4% of its angle. `θ_rest` turns at 3 rad/s and stays
+  within 0.5 rad of the actual angle: a crease that is held up pulls with a
+  bounded torque instead of tearing seams open.
 - For robustness on near-flat configurations we use a quadratic isometric
   bending formulation for flat rest states and the dihedral form only when
   `θ_rest ≠ 0`.
@@ -219,9 +223,15 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
   - plane: rigid transform plus offset along normal
   - cylinder: wrap 2D x-coordinate around the cylinder (arc length preserving)
     at a radius = body radius + clearance
-- Pieces start with `x = wrapped rest positions`, `v = 0`. Self-collision stays
-  disabled between unsewn pieces during the sewing phase to avoid snagging,
-  then it is enabled.
+- Pieces start with `x = wrapped rest positions`, `v = 0`.
+- Panels with straight creases that split them start folded
+  (`oxy_doc::fold`): each flat region hinges rigidly on its neighbour, starting
+  from the largest. Turning up a cuff that is already a closed tube would have
+  to stretch its rim, so an angle changed on a live drape turns only as far as
+  the cloth allows until the drape is reset. Curved creases and creases that
+  end inside the panel are bent by the solver.
+- Self-collision is on during sewing, so folded layers cannot slip through
+  each other as their seams close.
 
 ## 8. Collision
 
@@ -248,6 +258,12 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
 - **Narrow phase:** proximity constraints keep a minimum distance
   (`thickness`) with the side determined from the pre-step configuration
   (or the layer order), so cloth does not get stuck inside.
+- **Neighbours:** a particle ignores triangles within two mesh edges or
+  8 × `self_distance` along the cloth (seam links count as zero length). The
+  sides of a 165° crease are closer than `self_distance` for 7.7 times that
+  length, so contacts there would fight the fold.
+- **Overlaps** present at the start of a substep separate at no more than
+  0.2 m/s; motion into contact is undone in full.
 - **Layering:** each piece has a layer index. On contact between different
   layers, the higher layer is always pushed outward relative to the lower
   one. This resolves inner/outer garments robustly.

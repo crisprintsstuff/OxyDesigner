@@ -75,8 +75,11 @@ picking. Scene persistence can start once selection references are defined.
   side and commit one seam with directed arc coordinates.
 - [ ] **Sewing extensions (P2.6, P3.2).** Match notches and specify ease
   while retaining warnings for unintended mismatches.
-- [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, create internal
-  lines, close darts, split by distance, cut, join, offset, slash and spread.
+- [x] **Internal lines and edge darts (P1.5, P5.2).** Draw, bend and move
+  creases and guides, set fold angles, and cut and sew darts from an edge.
+- [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, add internal
+  (two-ended) darts and shapes, split by distance, cut, join, offset, slash
+  and spread.
   Add reusable blocks, notch editing and seam walking. Preserve references
   through edits. Exercise the mirrored bodice and partial opening.
 - [ ] **Body setup (P2.7, P3.3, P7.5).** Check units, facing and floor.
@@ -253,8 +256,8 @@ Conventions for every WP:
 - **AC:** draft a T-shirt block using only these tools; all edits undoable.
 
 ### P1.5 Advanced drafting (5 ew) — deps: P1.4
-- [ ] Internal lines/shapes, dart tool (outline & internal), cut/merge
-      pieces, mirror/clone links with live linked editing, offset edge,
+- [x] Internal lines (folds and guides) and outline darts
+- [ ] Internal shapes, internal darts, cut/merge pieces, mirror/clone links with live linked editing, offset edge,
       slash-and-spread
 - **AC:** create a dart-shaped bodice and mirrored half pieces; editing one
   side updates the mirror.

@@ -34,7 +34,7 @@ ignore this rotation and discard it on save.
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 5 },
+  "format_version": { "major": 1, "minor": 6 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json", "sim/state.bin"]
@@ -78,6 +78,11 @@ The rebuilt world supplies particle and link counts. Require exactly
 decoding. Reject non-finite or out-of-range fields before applying any
 state. Missing or invalid caches leave the rebuilt project usable. Readers
 through 1.4 ignore the entry and discard it on save.
+
+Format 1.6 adds `fold_angle` to internal lines: radians within ±170°,
+positive towards the outside of the garment, omitted when 0. See the
+[fixture](../crates/oxy-doc/tests/golden/lines_v1_6.json). Older files open
+with flat lines. Older readers ignore the angle and discard it on save.
 
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer

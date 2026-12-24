@@ -8,6 +8,13 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Internal line tool (`L`) for creases and drawing guides. Select a line to
+  move, bend or delete it. Set a fold angle up to 170° outwards or inwards.
+  Panels with straight creases, such as cuffs and hems, start already folded.
+- Dart tool (`D`): drag from an edge to the tip, or type `30x100`. The dart
+  is cut and its legs sewn together in one undo step. Existing seams keep the
+  rest of the edge.
+- Project format 1.6 saves fold angles.
 - Sewing → Partial creates a seam directly from ranges dragged in 2D,
   3D or both. Preview lengths, direction and overlap before committing
   both sides in one undo step.
@@ -35,6 +42,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   an optional offscreen 3D timing test for Phase 1.
 
 ### Changed
+- Self-collision stays on while seams close, ignores cloth next to a crease
+  at any mesh size, and separates layers that already overlap gently instead
+  of throwing them apart.
+- Drawing guides no longer change the simulation mesh.
 - The Pattern inspector calls the saved Hidden setting Exclude to clarify
   that it removes panels from simulation. Existing projects behave as before.
 - Reorganized the roadmap and implementation plan into six phases, starting
