@@ -227,7 +227,7 @@ pub const DEFAULT_PARTICLE_DISTANCE: f64 = 0.02;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineKind {
-    /// A fold (rest angle set by a later simulation phase).
+    /// A crease: the cloth bends to [`InternalLine::fold_angle`] along it.
     Fold,
     /// Drawing guide only; not simulated.
     #[default]
@@ -240,7 +240,16 @@ pub struct InternalLine {
     /// Piece-local curve.
     pub curve: Curve2,
     pub kind: LineKind,
+    /// Crease angle in radians, within ±[`MAX_FOLD_ANGLE`]: 0 lies flat,
+    /// positive folds towards the outside of the garment. Ignored for guides.
+    /// Format 1.6; written only when non-zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fold_angle: f64,
 }
+
+/// Largest crease angle (170°). A full 180° fold has no preferred side, so
+/// the solver could flip it.
+pub const MAX_FOLD_ANGLE: f64 = 170.0 * std::f64::consts::PI / 180.0;
 
 /// A sub-range of an edge, as normalised arc length from vertex `a`.
 /// `u0 > u1` walks the edge backwards.

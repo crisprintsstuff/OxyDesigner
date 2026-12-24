@@ -548,3 +548,60 @@ fn fitting_cache_is_optional_and_bound_to_the_authored_scene() {
         doc.undo().unwrap();
     }
 }
+
+#[test]
+fn folds_are_saved_and_lines_from_before_1_6_open_flat() {
+    let mut doc = Document::default();
+    doc.execute(&C::CreateRectangle {
+        name: "Cuff".into(),
+        size: v(0.3, 0.1),
+        transform: Transform2::IDENTITY,
+    })
+    .unwrap();
+    let piece = doc.pattern().pieces().next().unwrap().0;
+    let across = |y| Curve2::line(v(0.0, y), v(0.3, y));
+    for (y, kind) in [(0.04, LineKind::Fold), (0.07, LineKind::Guide)] {
+        doc.execute(&C::AddInternalLine(piece, across(y), kind))
+            .unwrap();
+    }
+    let line = doc.pattern().lines().next().unwrap().0;
+    // A flat line is written exactly as format 1.5 wrote it.
+    assert!(
+        !serde_json::to_string(doc.pattern())
+            .unwrap()
+            .contains("fold_angle")
+    );
+    doc.execute(&C::SetLineFold(line, LineKind::Fold, -2.5))
+        .unwrap();
+
+    let golden = golden_dir().join("lines_v1_6.json");
+    let output = serde_json::to_string_pretty(doc.pattern()).unwrap();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &output).unwrap();
+    }
+    assert_eq!(output, std::fs::read_to_string(golden).unwrap());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cuff.oxy");
+    doc.save_as(&path).unwrap();
+    assert_eq!(Document::open(&path).unwrap().pattern(), doc.pattern());
+
+    let mut value: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let text = output.replace("-2.5", "-3.5");
+    let bad: Pattern = serde_json::from_str(&text).unwrap();
+    assert!(oxy_pattern::lint::validate_structure(&bad).is_err());
+    strip_fold_angles(&mut value);
+    let old: Pattern = serde_json::from_value(value).unwrap();
+    assert!(old.lines().all(|(_, l)| l.fold_angle == 0.0));
+}
+
+fn strip_fold_angles(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("fold_angle");
+            map.values_mut().for_each(strip_fold_angles);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(strip_fold_angles),
+        _ => {}
+    }
+}

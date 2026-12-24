@@ -59,34 +59,52 @@ pub(crate) fn barycentric(q: Vec3, a: Vec3, b: Vec3, c: Vec3) -> [f32; 3] {
 /// particle and triangles touching its neighbourhood are not real collisions:
 /// they are the cloth's own folds next to the particle, or the other piece
 /// right across a seam, and pushing them apart would fight the seam.
-pub(crate) fn neighbourhoods(n: usize, edges: &[(u32, u32)], depth: usize) -> Vec<Vec<u32>> {
-    let mut adj: Vec<Vec<u32>> = vec![Vec::new(); n];
-    for &(a, b) in edges {
+///
+/// `edges` carry their rest length. A neighbour is within `depth` edges, or
+/// within `near` metres along the cloth however fine the mesh is.
+pub(crate) fn neighbourhoods(
+    n: usize,
+    edges: &[(u32, u32, f32)],
+    depth: usize,
+    near: f32,
+) -> Vec<Vec<u32>> {
+    let mut adj: Vec<Vec<(u32, f32)>> = vec![Vec::new(); n];
+    for &(a, b, len) in edges {
         if a != b && (a as usize) < n && (b as usize) < n {
-            adj[a as usize].push(b);
-            adj[b as usize].push(a);
+            adj[a as usize].push((b, len));
+            adj[b as usize].push((a, len));
         }
     }
     for list in &mut adj {
-        list.sort_unstable();
-        list.dedup();
+        list.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        list.dedup_by_key(|e| e.0);
     }
     (0..n as u32)
         .map(|start| {
-            let mut ring = vec![start];
-            let mut frontier = vec![start];
-            for _ in 0..depth {
+            // (particle, shortest known distance)
+            let mut ring = vec![(start, 0.0f32)];
+            let mut frontier = ring.clone();
+            let mut hops = 0;
+            while !frontier.is_empty() {
+                hops += 1;
                 let mut next = Vec::new();
-                for &v in &frontier {
-                    for &w in &adj[v as usize] {
-                        if !ring.contains(&w) {
-                            ring.push(w);
-                            next.push(w);
+                for &(v, dv) in &frontier {
+                    for &(w, len) in &adj[v as usize] {
+                        let d = dv + len;
+                        if hops > depth && d > near {
+                            continue;
                         }
+                        match ring.iter_mut().find(|r| r.0 == w) {
+                            Some(r) if r.1 <= d => continue,
+                            Some(r) => r.1 = d,
+                            None => ring.push((w, d)),
+                        }
+                        next.push((w, d));
                     }
                 }
                 frontier = next;
             }
+            let mut ring: Vec<u32> = ring.into_iter().map(|r| r.0).collect();
             ring.sort_unstable();
             ring
         })
@@ -207,7 +225,7 @@ mod tests {
         ];
         let tris = [[0, 1, 2]];
         let active = vec![true; x.len()];
-        let rings = neighbourhoods(x.len(), &[(0, 1), (1, 2), (2, 0)], 2);
+        let rings = neighbourhoods(x.len(), &[(0, 1, 1.0), (1, 2, 1.0), (2, 0, 1.0)], 2, 0.0);
         let pairs = find_pairs(&x, &x, &tris, &active, &rings, 0.01);
         assert_eq!(pairs.len(), 2);
         assert_eq!(
@@ -241,7 +259,12 @@ mod tests {
         let mut active = vec![true; x.len()];
         active[4] = false;
         // Particle 3 is sewn to vertex 0.
-        let rings = neighbourhoods(x.len(), &[(0, 1), (1, 2), (2, 0), (0, 3)], 2);
+        let rings = neighbourhoods(
+            x.len(),
+            &[(0, 1, 1.0), (1, 2, 1.0), (2, 0, 1.0), (0, 3, 1.0)],
+            2,
+            0.0,
+        );
         let pairs = find_pairs(&x, &x, &tris, &active, &rings, 0.01);
         assert!(pairs.is_empty(), "{pairs:?}");
     }
@@ -249,10 +272,20 @@ mod tests {
     #[test]
     fn neighbourhoods_follow_edges_and_seams_to_the_given_depth() {
         // A chain 0-1-2-3-4, with 4 sewn to 5.
-        let edges = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)];
-        let rings = neighbourhoods(6, &edges, 2);
+        let edges = [
+            (0, 1, 1.0),
+            (1, 2, 1.0),
+            (2, 3, 1.0),
+            (3, 4, 1.0),
+            (4, 5, 0.0),
+        ];
+        let rings = neighbourhoods(6, &edges, 2, 0.0);
         assert_eq!(rings[0], vec![0, 1, 2]);
         assert_eq!(rings[3], vec![1, 2, 3, 4, 5]);
         assert_eq!(rings[5], vec![3, 4, 5]);
+        // Further along a fine mesh: up to three units, seams cost nothing.
+        let rings = neighbourhoods(6, &edges, 2, 3.0);
+        assert_eq!(rings[0], vec![0, 1, 2, 3]);
+        assert_eq!(rings[5], vec![1, 2, 3, 4, 5]);
     }
 }

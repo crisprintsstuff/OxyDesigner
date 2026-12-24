@@ -312,3 +312,120 @@ fn sewing_range_rejects_invalid_coordinates_or_a_stale_edge() {
     );
     assert_eq!(p, original);
 }
+
+fn dart(edge: EdgeId, u: f64, width: f64, apex: DVec2) -> Dart {
+    Dart {
+        edge,
+        u,
+        width,
+        apex,
+    }
+}
+
+#[test]
+fn a_dart_cuts_a_wedge_sews_its_legs_and_undoes_exactly() {
+    let mut p = Pattern::new();
+    let id = rect(&mut p, 0.4, 0.3, DVec2::ZERO);
+    let edge = p.piece_edges(id)[0];
+    let before = p.clone();
+    let (seam, patch) = edit(&mut p, |r| {
+        ops::create_dart(r, dart(edge, 0.5, 0.03, v(0.2, 0.1)))
+    });
+    let seam = p.seam(seam.unwrap()).unwrap().clone();
+    assert_relative_eq!(p.piece_area(id), 0.12 - 0.0015, epsilon = 1e-9);
+    assert_eq!(p.piece_edges(id).len(), 7);
+    assert!(lint(&p).is_empty(), "{:?}", lint(&p));
+    lint::validate_structure(&p).unwrap();
+    // Both legs start at the opening and end at the tip.
+    let ends = |g: SeamSegment| {
+        let q = |u| p.point_on_edge(g.edge, u).unwrap();
+        (q(g.u0), q(g.u1))
+    };
+    let (a, b) = (ends(seam.side_a[0]), ends(seam.side_b[0]));
+    assert!(a.0.distance(v(0.185, 0.0)) < 1e-9 && b.0.distance(v(0.215, 0.0)) < 1e-9);
+    assert!(a.1.distance(v(0.2, 0.1)) < 1e-9 && b.1.distance(v(0.2, 0.1)) < 1e-9);
+    patch.revert(&mut p);
+    assert_eq!(p, before);
+}
+
+#[test]
+fn a_dart_in_a_sewn_edge_keeps_the_rest_of_the_seam() {
+    let mut p = Pattern::new();
+    let a = rect(&mut p, 0.4, 0.3, DVec2::ZERO);
+    let b = rect(&mut p, 0.37, 0.3, v(1.0, 0.0));
+    let (ea, eb) = (p.piece_edges(a)[0], p.piece_edges(b)[0]);
+    let id = edit(&mut p, |r| {
+        ops::add_seam(
+            r,
+            vec![SeamSegment::whole(ea)],
+            vec![SeamSegment::whole(eb)],
+            false,
+        )
+    })
+    .0
+    .unwrap();
+    edit(&mut p, |r| {
+        ops::create_dart(r, dart(ea, 0.25, 0.03, v(0.1, 0.1)))
+    })
+    .0
+    .unwrap();
+    let s = p.seam(id).unwrap();
+    assert_eq!(s.side_a.len(), 2);
+    assert_relative_eq!(p.seam_side_length(&s.side_a), 0.37, epsilon = 1e-9);
+    // Lengths match again, so nothing is reported.
+    assert!(lint(&p).is_empty(), "{:?}", lint(&p));
+    // Cutting a seam's whole range away removes the seam.
+    let last = p.piece_edges(b)[1];
+    let small = edit(&mut p, |r| {
+        let part = |edge, u0, u1| vec![SeamSegment { edge, u0, u1 }];
+        ops::add_seam(r, part(last, 0.49, 0.51), part(ea, 0.0, 0.1), false)
+    })
+    .0
+    .unwrap();
+    edit(&mut p, |r| {
+        ops::create_dart(r, dart(last, 0.5, 0.03, v(0.2, 0.15)))
+    })
+    .0
+    .unwrap();
+    assert!(p.seam(small).is_none());
+    lint::validate_structure(&p).unwrap();
+}
+
+#[test]
+fn impossible_darts_are_refused() {
+    let mut p = Pattern::new();
+    let id = rect(&mut p, 0.4, 0.3, DVec2::ZERO);
+    let edge = p.piece_edges(id)[0];
+    for d in [
+        dart(edge, 0.02, 0.03, v(0.0, 0.1)), // over the corner
+        dart(edge, 0.5, 0.5, v(0.2, 0.1)),   // wider than the edge
+        dart(edge, 0.5, 0.0, v(0.2, 0.1)),   // no width
+        dart(edge, 0.5, 0.03, v(0.2, 0.4)),  // tip outside
+        dart(edge, 0.5, 0.03, v(f64::NAN, 0.1)),
+    ] {
+        let mut rec = Recorder::new(&mut p);
+        assert!(ops::create_dart(&mut rec, d).is_err(), "{d:?}");
+        rec.abort();
+    }
+    assert_eq!(p.piece_edges(id).len(), 4);
+}
+
+#[test]
+fn fold_angles_are_limited() {
+    let mut p = Pattern::new();
+    let id = rect(&mut p, 0.4, 0.3, DVec2::ZERO);
+    let line = edit(&mut p, |r| {
+        ops::add_internal_line(
+            r,
+            id,
+            Curve2::line(v(0.1, 0.1), v(0.3, 0.1)),
+            LineKind::Fold,
+        )
+    })
+    .0
+    .unwrap();
+    assert_eq!(p.hit_test(v(0.2, 0.101), 0.005), Some(Hit::Line(line)));
+    let mut set = |a| edit(&mut p, |r| ops::set_line_fold(r, line, LineKind::Fold, a)).0;
+    assert!(set(MAX_FOLD_ANGLE).is_ok());
+    assert!(set(3.1).is_err() && set(f64::NAN).is_err());
+}

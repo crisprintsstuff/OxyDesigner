@@ -300,11 +300,9 @@ impl Garment {
             .map(Drag::changes)
             .unwrap_or_default();
         for ((&id, &handle), mesh) in frame.pieces.iter().zip(&self.handles).zip(&self.export) {
-            if let Some((_, a)) = changes.iter().find(|(p, _)| *p == id)
-                && let Some(p) = pattern.piece(id)
-            {
-                let positions =
-                    drape::place_points(p.transform, *a, mesh.uvs.iter().map(|v| v.as_dvec2()));
+            if let Some((_, a)) = changes.iter().find(|(p, _)| *p == id) {
+                let rest = mesh.uvs.iter().map(|v| v.as_dvec2());
+                let positions = drape::preview_positions(pattern, id, *a, rest);
                 if let Ok(preview) = TriMesh::from_positions(positions, mesh.triangles.clone()) {
                     viewport.update_vertices(queue, handle, &preview.positions, &preview.normals);
                 }

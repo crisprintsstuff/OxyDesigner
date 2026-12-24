@@ -1,0 +1,171 @@
+{
+  "pieces": {
+    "next": 2,
+    "items": {
+      "1": {
+        "name": "Cuff",
+        "outline": [
+          {
+            "edge": 1,
+            "reversed": false
+          },
+          {
+            "edge": 2,
+            "reversed": false
+          },
+          {
+            "edge": 3,
+            "reversed": false
+          },
+          {
+            "edge": 4,
+            "reversed": false
+          }
+        ],
+        "transform": {
+          "rotation": 0.0,
+          "mirrored": false,
+          "translation": [
+            0.0,
+            0.0
+          ]
+        },
+        "grain_angle": 0.0,
+        "particle_distance": 0.02,
+        "layer": 0,
+        "flags": {
+          "hidden": false,
+          "frozen": false
+        },
+        "arrangement": {
+          "angle": 0.0,
+          "height": 1.1,
+          "radius": 0.25,
+          "offset": 0.0,
+          "axis": [
+            0.0,
+            0.0
+          ],
+          "wrap": true
+        },
+        "fabric": ""
+      }
+    }
+  },
+  "vertices": {
+    "next": 5,
+    "items": {
+      "1": {
+        "piece": 1,
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "2": {
+        "piece": 1,
+        "pos": [
+          0.3,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "3": {
+        "piece": 1,
+        "pos": [
+          0.3,
+          0.1
+        ],
+        "kind": "Corner"
+      },
+      "4": {
+        "piece": 1,
+        "pos": [
+          0.0,
+          0.1
+        ],
+        "kind": "Corner"
+      }
+    }
+  },
+  "edges": {
+    "next": 5,
+    "items": {
+      "1": {
+        "piece": 1,
+        "a": 1,
+        "b": 2,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "2": {
+        "piece": 1,
+        "a": 2,
+        "b": 3,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "3": {
+        "piece": 1,
+        "a": 3,
+        "b": 4,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "4": {
+        "piece": 1,
+        "a": 4,
+        "b": 1,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      }
+    }
+  },
+  "lines": {
+    "next": 3,
+    "items": {
+      "1": {
+        "piece": 1,
+        "curve": {
+          "Line": {
+            "a": [
+              0.0,
+              0.04
+            ],
+            "b": [
+              0.3,
+              0.04
+            ]
+          }
+        },
+        "kind": "Fold",
+        "fold_angle": -2.5
+      },
+      "2": {
+        "piece": 1,
+        "curve": {
+          "Line": {
+            "a": [
+              0.0,
+              0.07
+            ],
+            "b": [
+              0.3,
+              0.07
+            ]
+          }
+        },
+        "kind": "Guide"
+      }
+    }
+  },
+  "seams": {
+    "next": 1,
+    "items": {}
+  }
+}

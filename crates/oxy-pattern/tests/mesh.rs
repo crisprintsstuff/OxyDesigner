@@ -446,3 +446,86 @@ fn moving_a_cuff_carries_its_pin_and_undo_restores_it() {
     patch.revert(&mut p);
     assert_eq!(p.scene().pins, [pin]);
 }
+
+fn add_line(p: &mut Pattern, id: PieceId, a: DVec2, b: DVec2, kind: LineKind) -> LineId {
+    with(p, |r| {
+        let l = ops::add_internal_line(r, id, Curve2::line(a, b), kind)?;
+        ops::set_line_fold(r, l, kind, 1.0)?;
+        Ok::<_, EditError>(l)
+    })
+    .unwrap()
+}
+
+#[test]
+fn folds_run_edge_to_edge_and_guides_leave_the_mesh_alone() {
+    let mut p = Pattern::new();
+    let id = with(&mut p, |r| {
+        ops::create_rectangle(r, "r", v(0.4, 0.3), Transform2::IDENTITY)
+    })
+    .unwrap();
+    let plain = mesh_piece(&p, id).unwrap();
+    add_line(&mut p, id, v(0.1, 0.1), v(0.3, 0.2), LineKind::Guide);
+    assert_eq!(mesh_piece(&p, id).unwrap().positions, plain.positions);
+
+    // A hem crease drawn a few millimetres short of one side, one crossing
+    // diagonally between corners, and one running along the edge (skipped).
+    let hem = add_line(&mut p, id, v(0.0, 0.04), v(0.397, 0.04), LineKind::Fold);
+    let along = add_line(&mut p, id, v(0.0, 0.299), v(0.4, 0.299), LineKind::Fold);
+    let m = mesh_piece(&p, id).unwrap();
+    check_valid(&p, id, &m);
+    assert_eq!(m.skipped_lines, vec![along]);
+    assert!(m.min_angle_deg() > 10.0, "{}", m.min_angle_deg());
+    let (line, verts) = &m.lines[0];
+    assert_eq!(*line, hem);
+    let on_boundary = |i: u32| m.boundary.iter().any(|b| b.vertex == i);
+    assert!(on_boundary(verts[0]) && on_boundary(*verts.last().unwrap()));
+    assert!(m.positions[*verts.last().unwrap() as usize].distance(v(0.4, 0.04)) < 1e-9);
+    let edges: std::collections::BTreeSet<(u32, u32)> = m
+        .triangles
+        .iter()
+        .flat_map(|t| (0..3).map(move |k| (t[k], t[(k + 1) % 3])))
+        .collect();
+    assert!(
+        verts
+            .windows(2)
+            .all(|w| edges.contains(&(w[0], w[1])) && edges.contains(&(w[1], w[0]))),
+        "every part of the crease has cloth on both sides"
+    );
+    assert_eq!(
+        lint::lint(&p),
+        vec![lint::Issue::FoldOutsidePiece(along)],
+        "the unusable crease is reported"
+    );
+}
+
+#[test]
+fn darted_pieces_mesh_cleanly_up_to_the_tip() {
+    let mut p = Pattern::new();
+    let id = with(&mut p, |r| {
+        ops::create_rectangle(r, "r", v(0.4, 0.3), Transform2::IDENTITY)
+    })
+    .unwrap();
+    let edge = p.piece_edges(id)[0];
+    let apex = v(0.2, 0.12);
+    with(&mut p, |r| {
+        ops::create_dart(
+            r,
+            Dart {
+                edge,
+                u: 0.5,
+                width: 0.03,
+                apex,
+            },
+        )
+    })
+    .unwrap();
+    let m = mesh_piece(&p, id).unwrap();
+    check_valid(&p, id, &m);
+    assert!(m.refinement_complete);
+    // No triangle covers the cut-out.
+    assert!(m.triangles.iter().all(|t| {
+        let c = t.iter().map(|i| m.positions[*i as usize]).sum::<DVec2>() / 3.0;
+        let half = 0.015 * (1.0 - c.y / apex.y);
+        c.y >= apex.y || (c.x - 0.2).abs() >= half
+    }));
+}

@@ -1,5 +1,5 @@
 //! 2D canvas tools (P1.4, P3.2): select/move, polygon, rectangle, ellipse,
-//! add point, bend and sew, with snapping, typed measurements and on-canvas
+//! add point, bend and sew (lines and darts are in [`crate::drafting`]), with snapping, typed measurements and on-canvas
 //! overlays.
 //!
 //! Input handling turns pointer and keyboard events into document commands.
@@ -26,18 +26,24 @@ pub enum ToolKind {
     Ellipse,
     AddPoint,
     Bend,
+    /// Two clicks place a fold or guide inside a piece.
+    Line,
+    /// Drag from an edge to the dart's tip.
+    Dart,
     /// Click one edge, then the edge to sew it to.
     Sew,
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 7] = [
+    pub const ALL: [ToolKind; 9] = [
         Self::Select,
         Self::Polygon,
         Self::Rectangle,
         Self::Ellipse,
         Self::AddPoint,
         Self::Bend,
+        Self::Line,
+        Self::Dart,
         Self::Sew,
     ];
 
@@ -49,6 +55,8 @@ impl ToolKind {
             Self::Ellipse => theme::Icon::Ellipse,
             Self::AddPoint => theme::Icon::AddPoint,
             Self::Bend => theme::Icon::Bend,
+            Self::Line => theme::Icon::Line,
+            Self::Dart => theme::Icon::Dart,
             Self::Sew => theme::Icon::Sew,
         }
     }
@@ -61,6 +69,8 @@ impl ToolKind {
             Self::Ellipse => "Ellipse",
             Self::AddPoint => "Add point",
             Self::Bend => "Bend",
+            Self::Line => "Internal line",
+            Self::Dart => "Dart",
             Self::Sew => "Sew",
         }
     }
@@ -73,6 +83,8 @@ impl ToolKind {
             Self::Ellipse => egui::Key::E,
             Self::AddPoint => egui::Key::A,
             Self::Bend => egui::Key::B,
+            Self::Line => egui::Key::L,
+            Self::Dart => egui::Key::D,
             Self::Sew => egui::Key::S,
         }
     }
@@ -88,7 +100,13 @@ impl ToolKind {
             Self::Rectangle => "Drag corner to corner · or type W x H in mm + Enter",
             Self::Ellipse => "Drag from the centre · Shift: circle · or type RX x RY in mm + Enter",
             Self::AddPoint => "Click on an edge to insert a point",
-            Self::Bend => "Drag an edge to curve it through the cursor",
+            Self::Bend => "Drag an edge or internal line to curve it through the cursor",
+            Self::Line => {
+                "Click the start, then the end, inside one piece · type a length (mm) + Enter · Shift: 15° steps · set the fold angle in Properties"
+            }
+            Self::Dart => {
+                "Drag from an edge to the dart tip · Shift: square to the edge · type a width, or width x depth over an edge, in mm + Enter"
+            }
             Self::Sew => {
                 "Click an edge near where the seam starts, then the edge to sew it to (same end) · Shift-click adds more edges to a side · Enter ends a side · Esc cancels"
             }
@@ -125,6 +143,13 @@ pub enum Drag {
     },
     Bend {
         edge: EdgeId,
+    },
+    /// Reshape an internal line.
+    Line(crate::drafting::LineDrag),
+    /// A dart being pulled in from an edge at normalised arc length `u`.
+    Dart {
+        edge: EdgeId,
+        u: f64,
     },
 }
 
@@ -209,13 +234,19 @@ pub struct ToolState {
     /// Points placed so far by the polygon tool (world, metres).
     pub polygon: Vec<DVec2>,
     pub drag: Option<Drag>,
+    /// First end of the internal line being drawn (world).
+    pub line_start: Option<DVec2>,
+    /// Opening of new darts, metres.
+    pub dart_width: f64,
+    /// Shift held: the dart's tip stays square to the edge.
+    pub(crate) dart_square: bool,
     /// Typed measurement (millimetres) for numeric entry.
     pub typed: String,
     pub grid_snap: bool,
     /// Grid snap spacing in millimetres.
     pub grid_mm: f64,
     /// Snapped cursor for the current frame, if over the canvas.
-    hover: Option<Snapped>,
+    pub(crate) hover: Option<Snapped>,
     /// Edge under the cursor (select tool), for the length label.
     hover_edge: Option<EdgeId>,
     /// Seam being picked by the sew tool.
@@ -225,7 +256,7 @@ pub struct ToolState {
     pub(crate) range_drag: Option<crate::sewing::RangeDrag>,
     /// Seam highlighted in both panes and the inspector.
     pub selected_seam: Option<SeamId>,
-    cursor_world: DVec2,
+    pub(crate) cursor_world: DVec2,
 }
 
 impl Default for ToolState {
@@ -234,6 +265,9 @@ impl Default for ToolState {
             kind: ToolKind::Select,
             polygon: Vec::new(),
             drag: None,
+            line_start: None,
+            dart_width: 0.02,
+            dart_square: false,
             typed: String::new(),
             grid_snap: true,
             grid_mm: 10.0,
@@ -260,6 +294,7 @@ impl ToolState {
     pub fn cancel(&mut self) {
         self.polygon.clear();
         self.drag = None;
+        self.line_start = None;
         self.typed.clear();
         self.sew = SewDraft::default();
         self.range_drag = None;
@@ -356,12 +391,25 @@ impl OxyApp {
         SnapSettings {
             radius: view.world_len(8.0),
             grid: self.tools.grid_snap.then_some(self.tools.grid_mm / 1000.0),
+            // A dragged line must not stick to its own ends.
+            line_ends: !matches!(self.tools.drag, Some(Drag::Line(_))),
             ..Default::default()
         }
     }
 
+    /// Snap without looking at modifier keys.
+    pub(crate) fn snap_plain(&self, view: &View, world: DVec2) -> Snapped {
+        snap::snap(self.doc.pattern(), world, &self.snap_settings(view), &[])
+    }
+
     /// Snap the cursor; Alt disables snapping.
-    fn snap_cursor(&self, ui: &egui::Ui, view: &View, world: DVec2, ignore: &[PieceId]) -> Snapped {
+    pub(crate) fn snap_cursor(
+        &self,
+        ui: &egui::Ui,
+        view: &View,
+        world: DVec2,
+        ignore: &[PieceId],
+    ) -> Snapped {
         if ui.input(|i| i.modifiers.alt) {
             return Snapped {
                 point: world,
@@ -393,6 +441,7 @@ impl OxyApp {
                     || !self.tools.polygon.is_empty()
                     || !self.tools.typed.is_empty()
                     || self.tools.sew.is_active()
+                    || self.tools.line_start.is_some()
                 {
                     self.tools.cancel();
                 } else {
@@ -445,13 +494,16 @@ impl OxyApp {
         let shift = ui.input(|i| i.modifiers.shift);
 
         let mut hover = self.snap_cursor(ui, view, cursor, &[]);
-        if self.tools.kind == ToolKind::Polygon && shift {
-            if let Some(&last) = self.tools.polygon.last() {
-                hover = Snapped {
-                    point: snap::constrain_angle(last, cursor, 15f64.to_radians()),
-                    kind: SnapKind::Free,
-                };
-            }
+        let from = match self.tools.kind {
+            ToolKind::Polygon => self.tools.polygon.last().copied(),
+            ToolKind::Line => self.tools.line_start,
+            _ => None,
+        };
+        if let Some(last) = from.filter(|_| shift) {
+            hover = Snapped {
+                point: snap::constrain_angle(last, cursor, 15f64.to_radians()),
+                kind: SnapKind::Free,
+            };
         }
         self.tools.hover = Some(hover);
         self.tools.hover_edge = match self.doc.pattern().hit_test(cursor, view.world_len(6.0)) {
@@ -481,6 +533,12 @@ impl OxyApp {
                 }
             }
             ToolKind::Bend => self.bend_tool(response, view, cursor, origin),
+            ToolKind::Line => {
+                if response.clicked() {
+                    self.line_click(hover.point);
+                }
+            }
+            ToolKind::Dart => self.dart_tool(response, view, hover, origin, shift),
             ToolKind::Sew => self.sew_tool(ui, response, view, cursor),
         }
 
@@ -548,6 +606,8 @@ impl OxyApp {
                 Some(r) => self.create_ellipse(at, r),
                 None => self.status = format!("Could not read “{typed}” as RX x RY in mm"),
             },
+            ToolKind::Line => self.line_typed(&typed, at),
+            ToolKind::Dart => self.dart_typed(&typed),
             _ => {}
         }
     }
@@ -574,6 +634,8 @@ impl OxyApp {
         if response.drag_started_by(egui::PointerButton::Primary) {
             let drag = if let Some((edge, index)) = self.handle_at(view, origin) {
                 Drag::Handle { edge, index }
+            } else if let Some(line) = self.line_part_at(view, origin) {
+                Drag::Line(line)
             } else {
                 match self
                     .doc
@@ -597,6 +659,10 @@ impl OxyApp {
                             self.doc.select([SelItem::Piece(p)]);
                         }
                         Drag::Pieces(self.doc.selection.pieces())
+                    }
+                    Some(SelItem::Line(l)) => {
+                        self.doc.select([SelItem::Line(l)]);
+                        Drag::Line(self.whole_line_drag(l, origin))
                     }
                     _ => Drag::BoxSelect { start: origin },
                 }
@@ -634,6 +700,10 @@ impl OxyApp {
                 }
             }
             Some(Drag::Handle { edge, index }) => self.drag_handle(ui, view, edge, index, cursor),
+            Some(Drag::Line(d)) => {
+                let target = self.snap_cursor(ui, view, cursor + d.grab, &[]).point;
+                self.drag_line(d, target);
+            }
             _ => {}
         }
     }
@@ -836,10 +906,19 @@ impl OxyApp {
 
     fn bend_tool(&mut self, response: &egui::Response, view: &View, cursor: DVec2, origin: DVec2) {
         if response.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(Hit::Edge(e, _)) = self.doc.pattern().hit_test(origin, view.world_len(8.0))
-            {
-                self.tools.drag = Some(Drag::Bend { edge: e });
-            }
+            self.tools.drag = match self.doc.pattern().hit_test(origin, view.world_len(8.0)) {
+                Some(Hit::Edge(edge, _)) => Some(Drag::Bend { edge }),
+                Some(Hit::Line(l)) => {
+                    self.doc.select([SelItem::Line(l)]);
+                    Some(Drag::Line(crate::drafting::LineDrag::bend(l)))
+                }
+                _ => None,
+            };
+        }
+        if let Some(Drag::Line(d)) = self.tools.drag
+            && response.dragged_by(egui::PointerButton::Primary)
+        {
+            self.drag_line(d, cursor);
         }
         if let Some(Drag::Bend { edge }) = self.tools.drag.clone() {
             if response.dragged_by(egui::PointerButton::Primary) {
@@ -980,6 +1059,7 @@ impl OxyApp {
         let painter = ui.painter().with_clip_rect(view.rect);
         self.draw_seams(&painter, view);
         self.draw_annotations(&painter, view);
+        self.draw_lines(&painter, view);
         self.draw_handles(&painter, view);
         self.draw_tool_preview(&painter, view);
     }
@@ -1271,6 +1351,8 @@ impl OxyApp {
                 }
                 painter.add(egui::Shape::line(pts, pen));
             }
+            (_, ToolKind::Line) => label = self.line_preview(painter, view),
+            (_, ToolKind::Dart) => label = self.dart_preview(painter, view),
             (None, ToolKind::Select) => {
                 if let Some(e) = self.tools.hover_edge
                     && let Some(len) = self.doc.pattern().edge_length(e)
@@ -1290,13 +1372,13 @@ impl OxyApp {
             && (self.tools.kind.draws()
                 || matches!(
                     self.tools.drag,
-                    Some(Drag::Vertices { .. } | Drag::Handle { .. })
+                    Some(Drag::Vertices { .. } | Drag::Handle { .. } | Drag::Line(_))
                 ))
         {
             let s = view.to_screen(h.point);
             let stroke = Stroke::new(1.5, SNAP_COLOR);
             match h.kind {
-                SnapKind::Vertex(_) => {
+                SnapKind::Vertex(_) | SnapKind::LineEnd(_) => {
                     painter.rect_stroke(
                         egui::Rect::from_center_size(s, egui::vec2(10.0, 10.0)),
                         0.0,

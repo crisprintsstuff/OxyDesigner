@@ -4,12 +4,12 @@
 //! mandatory samples at corners, notches and seam-range ends, then
 //! triangulated by [`oxy_mesh::region`]. Every boundary vertex is mapped
 //! back to `(edge, u)` so seams can pair vertices across pieces, and
-//! internal lines become mesh edges (for folds).
+//! fold lines become mesh edges; drawing guides are left out.
 
 use oxy_math::{Curve2, DVec2, Transform2, Vec2, polygon};
 use oxy_mesh::region::{self, OnSegment, RegionInput, RegionOptions};
 
-use crate::{EdgeId, LineId, Pattern, PieceId};
+use crate::{EdgeId, LineId, LineKind, Pattern, PieceId};
 
 /// A mesh vertex on the piece outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +32,7 @@ pub struct PieceMesh {
     pub boundary: Vec<BoundaryVertex>,
     /// Mesh vertices along each meshed internal line, start to end.
     pub lines: Vec<(LineId, Vec<u32>)>,
-    /// Internal lines left out because they leave the piece or touch its edge.
+    /// Folds left out because they leave the piece or run along its edge.
     pub skipped_lines: Vec<LineId>,
     /// `false` if refinement stopped at its vertex budget.
     pub refinement_complete: bool,
@@ -78,9 +78,105 @@ pub enum MeshPieceError {
 /// Maximum distance between a curved edge and its boundary samples (metres).
 const CURVE_TOLERANCE: f64 = 0.0005;
 
+/// Folds this close to the outline, in particle distances, end on it.
+const ANCHOR: f64 = 0.25;
+
+/// Where a fold's end meets the outline of `piece`, if it does. Snaps to a
+/// corner, notch or seam end closer than the mesh can tell apart.
+fn anchor(pattern: &Pattern, piece: PieceId, q: DVec2) -> Option<(EdgeId, f64)> {
+    let d = pattern.piece(piece)?.particle_distance;
+    let (dist, edge, u, len) = pattern
+        .piece_edges(piece)
+        .into_iter()
+        .filter_map(|e| {
+            let c = pattern.edge_curve(e)?;
+            let (t, dist) = c.nearest(q);
+            let len = c.length();
+            (len > 0.0).then(|| (dist, e, c.length_to(t) / len, len))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    if dist > ANCHOR * d {
+        return None;
+    }
+    let near = |v: &f64| (v - u).abs() * len < 0.15 * d;
+    let snapped = authored_params(pattern, edge)
+        .into_iter()
+        .chain([0.0, 1.0])
+        .filter(near)
+        .min_by(|a, b| (a - u).abs().total_cmp(&(b - u).abs()));
+    Some((edge, snapped.unwrap_or(u.clamp(0.0, 1.0))))
+}
+
+/// Mesh samples along a fold, ends moved onto the nearest `outer` sample
+/// where they meet the outline. `None` if it leaves the piece or runs along
+/// its edge. `outer` is the piece-local outline polygon.
+pub(crate) fn fold_points(pattern: &Pattern, id: LineId, outer: &[DVec2]) -> Option<Vec<DVec2>> {
+    let line = pattern.line(id)?;
+    let d = pattern.piece(line.piece)?.particle_distance;
+    let len = line.curve.length();
+    if len <= 0.0 || outer.len() < 3 {
+        return None;
+    }
+    let n = ((len / d).ceil() as usize)
+        .max(line.curve.flatten(CURVE_TOLERANCE).len() - 1)
+        .max(1);
+    let mut pts: Vec<DVec2> = (0..=n)
+        .map(|k| {
+            line.curve
+                .eval(line.curve.t_at_length(len * k as f64 / n as f64))
+        })
+        .collect();
+    let anchored = [pts[0], pts[n]].map(|q| {
+        let (e, u) = anchor(pattern, line.piece, q)?;
+        pattern.point_on_edge(e, u)
+    });
+    for (k, at) in [(0, anchored[0]), (n, anchored[1])] {
+        if let Some(q) = at {
+            pts[k] = q;
+        }
+    }
+    let clear = |q: &DVec2| {
+        polygon::point_in_polygon(*q, outer)
+            && outer
+                .iter()
+                .zip(outer.iter().cycle().skip(1))
+                .all(|(a, b)| oxy_math::curve::point_segment_distance(*q, *a, *b) > ANCHOR * d)
+    };
+    let first = usize::from(anchored[0].is_some());
+    let last = if anchored[1].is_some() { n } else { n + 1 };
+    // Too short to have a sample between its two ends: test the middle.
+    let middle = (first >= last).then(|| (pts[0] + pts[n]) * 0.5);
+    (pts[first.min(last)..last].iter().all(clear) && middle.iter().all(clear)).then_some(pts)
+}
+
 /// Positions (normalised arc length) that must be mesh vertices on an edge:
-/// notches and the ends of seam ranges, strictly inside `(0, 1)`.
+/// notches, the ends of seam ranges and of folds, strictly inside `(0, 1)`.
 pub fn mandatory_params(pattern: &Pattern, edge: EdgeId) -> Vec<f64> {
+    let mut out = authored_params(pattern, edge);
+    let piece = pattern.edge(edge).map(|e| e.piece);
+    for (_, l) in pattern
+        .lines()
+        .filter(|(_, l)| Some(l.piece) == piece && l.kind == LineKind::Fold)
+    {
+        for q in [l.curve.start(), l.curve.end()] {
+            out.extend(
+                anchor(pattern, l.piece, q)
+                    .filter(|a| a.0 == edge)
+                    .map(|a| a.1),
+            );
+        }
+    }
+    tidy(out)
+}
+
+fn tidy(mut out: Vec<f64>) -> Vec<f64> {
+    out.retain(|u| *u > 1e-9 && *u < 1.0 - 1e-9);
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
+fn authored_params(pattern: &Pattern, edge: EdgeId) -> Vec<f64> {
     let mut out: Vec<f64> = pattern
         .edge(edge)
         .map(|e| e.notches.iter().map(|n| n.u).collect())
@@ -90,10 +186,7 @@ pub fn mandatory_params(pattern: &Pattern, edge: EdgeId) -> Vec<f64> {
             out.extend([g.u0, g.u1]);
         }
     }
-    out.retain(|u| *u > 1e-9 && *u < 1.0 - 1e-9);
-    out.sort_by(f64::total_cmp);
-    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-    out
+    tidy(out)
 }
 
 /// Interior sample parameters for an edge: just enough to follow a curve
@@ -154,34 +247,26 @@ pub fn mesh_piece(pattern: &Pattern, piece: PieceId) -> Result<PieceMesh, MeshPi
     }
     let outer: Vec<DVec2> = samples.iter().map(|s| s.0).collect();
 
-    // Internal lines that lie strictly inside the piece (not touching the edge).
+    // Folds become mesh edges. Ends on the outline reuse its sample exactly.
     let mut lines = Vec::new();
     let mut polylines = Vec::new();
     let mut skipped_lines = Vec::new();
-    for (id, line) in pattern.lines().filter(|(_, l)| l.piece == piece) {
-        let len = line.curve.length();
-        let n = ((len / d).ceil() as usize)
-            .max(line.curve.flatten(CURVE_TOLERANCE).len() - 1)
-            .max(1);
-        let pts: Vec<DVec2> = (0..=n)
-            .map(|k| {
-                line.curve
-                    .eval(line.curve.t_at_length(len * k as f64 / n as f64))
-            })
-            .collect();
-        let clear = |q: &DVec2| {
-            polygon::point_in_polygon(*q, &outer)
-                && outer
-                    .iter()
-                    .zip(outer.iter().cycle().skip(1))
-                    .all(|(a, b)| oxy_math::curve::point_segment_distance(*q, *a, *b) > 0.25 * d)
-        };
-        if len > 0.0 && pts.iter().all(clear) {
-            lines.push(id);
-            polylines.push(pts);
-        } else {
+    for (id, _) in pattern
+        .lines()
+        .filter(|(_, l)| l.piece == piece && l.kind == LineKind::Fold)
+    {
+        let Some(mut pts) = fold_points(pattern, id, &outer) else {
             skipped_lines.push(id);
+            continue;
+        };
+        let n = pts.len() - 1;
+        for k in [0, n] {
+            if let Some(q) = outer.iter().find(|q| q.distance(pts[k]) < 1e-6) {
+                pts[k] = *q;
+            }
         }
+        lines.push(id);
+        polylines.push(pts);
     }
 
     let input = RegionInput {

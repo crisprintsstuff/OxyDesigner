@@ -23,7 +23,9 @@ pub struct RegionInput {
     pub outer: Vec<DVec2>,
     /// Holes, any orientation.
     pub holes: Vec<Vec<DVec2>>,
-    /// Open polylines that must appear as mesh edges (fully inside the region).
+    /// Open polylines that must appear as mesh edges. They lie inside the
+    /// region; a point may coincide exactly with a boundary point or with
+    /// another polyline's point, which is then shared.
     pub polylines: Vec<Vec<DVec2>>,
 }
 
@@ -136,8 +138,8 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
 
     // Input chains in one vertex list; remember where each one starts.
     struct Chain {
-        start: usize,
-        len: usize,
+        /// Index into `points` of each input point.
+        idx: Vec<usize>,
         closed: bool,
     }
     let mut points: Vec<Point2<f64>> = Vec::new();
@@ -148,23 +150,30 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
     // constraint crossings, which an internal line would flip.
     let mut deferred: Vec<[usize; 2]> = Vec::new();
     let mut push_chain = |pts: &[DVec2], closed: bool, points: &mut Vec<Point2<f64>>| {
-        let start = points.len();
-        points.extend(pts.iter().map(|p| Point2::new(p.x, p.y)));
-        let n = pts.len();
+        let idx: Vec<usize> = pts
+            .iter()
+            .map(|p| {
+                let q = Point2::new(p.x, p.y);
+                let shared = (!closed)
+                    .then(|| points.iter().position(|o| *o == q))
+                    .flatten();
+                shared.unwrap_or_else(|| {
+                    points.push(q);
+                    points.len() - 1
+                })
+            })
+            .collect();
+        let n = idx.len();
         let segs = if closed { n } else { n.saturating_sub(1) };
         for i in 0..segs {
-            let e = [start + i, start + (i + 1) % n];
+            let e = [idx[i], idx[(i + 1) % n]];
             if closed {
                 edges.push(e)
             } else {
                 deferred.push(e)
             }
         }
-        chains.push(Chain {
-            start,
-            len: n,
-            closed,
-        });
+        chains.push(Chain { idx, closed });
     };
     push_chain(&input.outer, true, &mut points);
     for h in &input.holes {
@@ -242,21 +251,22 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
     };
     let tol = d * 1e-6;
     let locate = |chain: &Chain| -> Vec<OnSegment> {
+        let len = chain.idx.len();
         let segs = if chain.closed {
-            chain.len
+            len
         } else {
-            chain.len.saturating_sub(1)
+            len.saturating_sub(1)
         };
-        let p = |i: usize| DVec2::new(points[chain.start + i].x, points[chain.start + i].y);
+        let p = |i: usize| DVec2::new(points[chain.idx[i]].x, points[chain.idx[i]].y);
         let mut found: Vec<OnSegment> = Vec::new();
         for &v in &constrained {
             let q = positions[v as usize];
             // The original input points of this chain are exact.
             let idx = v as usize;
-            if idx >= chain.start && idx < chain.start + chain.len {
+            if let Some(segment) = chain.idx.iter().position(|&i| i == idx) {
                 found.push(OnSegment {
                     vertex: v,
-                    segment: idx - chain.start,
+                    segment,
                     t: 0.0,
                 });
                 continue;
@@ -265,7 +275,7 @@ pub fn triangulate(input: &RegionInput, opts: &RegionOptions) -> Result<RegionMe
                 continue; // an input point of another chain
             }
             for s in 0..segs {
-                let (a, b) = (p(s), p((s + 1) % chain.len));
+                let (a, b) = (p(s), p((s + 1) % len));
                 let ab = b - a;
                 let len2 = ab.length_squared();
                 if len2 == 0.0 {

@@ -28,6 +28,7 @@ pub enum Hit {
     Vertex(VertexId),
     /// Edge plus the normalised arc length of the nearest point.
     Edge(EdgeId, f64),
+    Line(LineId),
     Piece(PieceId),
 }
 
@@ -161,7 +162,7 @@ impl Pattern {
     }
 
     /// Find what is under a canvas point. Vertices win over edges, edges over
-    /// piece interiors; among pieces the last (top-most) wins. `tolerance`
+    /// internal lines, and those over piece interiors; among pieces the last (top-most) wins. `tolerance`
     /// is in metres (convert from screen pixels at the current zoom).
     pub fn hit_test(&self, world: DVec2, tolerance: f64) -> Option<Hit> {
         let mut best_vertex: Option<(f64, VertexId)> = None;
@@ -196,6 +197,19 @@ impl Pattern {
         }
         if let Some((_, e, u)) = best_edge {
             return Some(Hit::Edge(e, u));
+        }
+
+        let nearest_line = self
+            .lines
+            .iter()
+            .filter_map(|(id, l)| {
+                let t = self.pieces.get(l.piece)?.transform;
+                Some((l.curve.nearest(t.inverse().apply_point(world)).1, id))
+            })
+            .filter(|(d, _)| *d <= tolerance)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, id)) = nearest_line {
+            return Some(Hit::Line(id));
         }
 
         self.pieces

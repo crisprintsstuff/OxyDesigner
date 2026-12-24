@@ -122,6 +122,11 @@ impl OxyApp {
     }
 
     fn piece_properties(&mut self, ui: &mut egui::Ui) {
+        if let [line] = self.doc.selection.lines()[..] {
+            self.line_properties(ui, line);
+            self.pattern_checks(ui);
+            return;
+        }
         let pieces = self.doc.selection.pieces();
         let Some(id) = self.single_piece() else {
             if pieces.is_empty() {
@@ -343,6 +348,13 @@ impl OxyApp {
                 "{}: sides differ by {}",
                 self.seam_name(*seam),
                 fmt_mm((side_a - side_b).abs())
+            ),
+            Issue::FoldOutsidePiece(id) => format!(
+                "{}: a fold leaves the piece or runs along its edge",
+                self.doc
+                    .pattern()
+                    .line(*id)
+                    .map_or_else(|| "a piece".to_owned(), |l| piece(l.piece))
             ),
             Issue::DanglingReference(what) => format!("Broken reference: {what}"),
         }

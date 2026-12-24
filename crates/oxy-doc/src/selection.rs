@@ -78,6 +78,18 @@ impl Selection {
             .collect()
     }
 
+    pub fn lines(&self) -> Vec<LineId> {
+        self.iter()
+            .filter_map(|i| {
+                if let SelItem::Line(l) = i {
+                    Some(l)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     pub fn edges(&self) -> Vec<EdgeId> {
         self.iter()
             .filter_map(|i| {

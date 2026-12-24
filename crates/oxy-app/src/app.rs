@@ -808,7 +808,7 @@ impl OxyApp {
             if ui
                 .add_enabled(
                     has_pieces,
-                    egui::Button::new("Delete selected pieces").shortcut_text("Del"),
+                    egui::Button::new("Delete selected pieces or lines").shortcut_text("Del"),
                 )
                 .clicked()
             {
@@ -1242,6 +1242,12 @@ impl OxyApp {
     }
 
     pub(crate) fn delete_selected(&mut self) {
+        let lines = self.doc.selection.lines();
+        if !lines.is_empty() {
+            let _ = self
+                .doc
+                .execute(&PatternCommand::DeleteInternalLines(lines));
+        }
         let pieces = self.doc.selection.pieces();
         if !pieces.is_empty() {
             let _ = self.doc.execute(&PatternCommand::DeletePieces(pieces));
@@ -1257,6 +1263,7 @@ impl OxyApp {
             Hit::Edge(e, _) => p
                 .edge(e)
                 .map_or(SelItem::Edge(e), |e| SelItem::Piece(e.piece)),
+            Hit::Line(id) => SelItem::Line(id),
             Hit::Piece(id) => SelItem::Piece(id),
         }
     }
@@ -1365,8 +1372,8 @@ impl OxyApp {
                         for (k, v) in [
                             ("Space", "Simulate / pause"),
                             (
-                                "V P R E A B S",
-                                "Select, polygon, rectangle, ellipse, add point, bend, sew",
+                                "V P R E A B L D S",
+                                "Select, polygon, rectangle, ellipse, add point, bend, internal line, dart, sew",
                             ),
                             ("F", "Frame the view under the cursor"),
                             ("Shift+F", "Frame selected panels"),
