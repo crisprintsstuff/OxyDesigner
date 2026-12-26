@@ -15,5 +15,6 @@ Consequences. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 | [0008](0008-release-packages.md) | Release packages and the release workflow | Proposed |
 | [0009](0009-fitting-scene.md) | Authored fitting data | Proposed |
 | [0010](0010-fitting-snapshot.md) | Optional fitting snapshots | Proposed |
+| [0011](0011-linked-mirrors.md) | Linked mirrors | Proposed |
 
 New ADRs: copy `template.md`, take the next number, and open a PR.

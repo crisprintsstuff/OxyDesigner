@@ -7,6 +7,7 @@
 //!   [`Patch`] that undoes and redoes the change exactly.
 //! - [`ops`] holds the editing operations (create pieces, move points,
 //!   split edges, sew, …) built on the recorder.
+//! - [`linked`] repeats edits on a piece's linked mirror.
 //! - [`lint`] reports problems such as self-intersections and seam
 //!   length mismatches.
 //! - [`mesh`] triangulates pieces for simulation, mapping boundary vertices
@@ -16,6 +17,7 @@
 
 mod arena;
 mod edit;
+pub mod linked;
 pub mod lint;
 pub mod mesh;
 mod model;

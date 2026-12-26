@@ -2,7 +2,7 @@
 
 use oxy_doc::{Command, DocEvent, Document, PatternCommand as C, SelItem};
 use oxy_math::{Curve2, DVec2, Transform2};
-use oxy_pattern::{Dart, LineKind, Pattern, SeamSegment};
+use oxy_pattern::{Dart, LineKind, Pattern, PieceId, SeamSegment};
 use proptest::prelude::*;
 
 fn v(x: f64, y: f64) -> DVec2 {
@@ -128,6 +128,8 @@ enum Op {
     DeleteLine(usize),
     Dart(usize, f64, f64, f64, f64),
     Sew(usize, usize),
+    Mirror(usize),
+    Unlink(usize),
     Undo,
     Redo,
     EndInteraction,
@@ -159,6 +161,9 @@ fn op() -> impl Strategy<Value = Op> {
         )
             .prop_map(|(i, u, w, x, y)| Op::Dart(i, u, w, x, y)),
         (any::<usize>(), any::<usize>()).prop_map(|(a, b)| Op::Sew(a, b)),
+        any::<usize>().prop_map(Op::Mirror),
+        any::<usize>().prop_map(Op::Mirror),
+        any::<usize>().prop_map(Op::Unlink),
         Just(Op::Undo),
         Just(Op::Redo),
         Just(Op::EndInteraction),
@@ -218,8 +223,45 @@ fn resolve(p: &Pattern, op: &Op) -> Option<C> {
             side_b: vec![SeamSegment::whole(pick(&edges, b)?)],
             reversed: false,
         },
+        Op::Mirror(i) => C::MirrorPieces(vec![pick(&pieces, i)?]),
+        Op::Unlink(i) => C::UnlinkPieces(vec![pick(&pieces, i)?]),
         Op::Undo | Op::Redo | Op::EndInteraction => return None,
     })
+}
+
+/// Everything a linked pair shares, in comparable form.
+fn shared(p: &Pattern, id: PieceId) -> impl PartialEq + std::fmt::Debug + use<> {
+    let piece = p.piece(id).unwrap();
+    let vertices: Vec<_> = p
+        .piece_vertices(id)
+        .into_iter()
+        .map(|v| p.vertex(v).map(|v| (v.pos, v.kind)))
+        .collect();
+    let edges: Vec<_> = piece
+        .outline
+        .iter()
+        .map(|o| {
+            let e = p.edge(o.edge).unwrap();
+            (o.reversed, e.shape, e.seam_allowance, e.notches.clone())
+        })
+        .collect();
+    let lines: Vec<_> = p
+        .piece_lines(id)
+        .into_iter()
+        .map(|l| p.line(l).map(|l| (l.curve, l.kind, l.fold_angle)))
+        .collect();
+    let sizes = (piece.grain_angle, piece.particle_distance);
+    (vertices, edges, lines, sizes)
+}
+
+fn mirrors_match(p: &Pattern) -> Result<(), String> {
+    for (id, piece) in p.pieces() {
+        let Some(twin) = piece.linked else { continue };
+        if p.twin_piece(twin) != Some(id) || shared(p, id) != shared(p, twin) {
+            return Err(format!("{:?} != {:?}", shared(p, id), shared(p, twin)));
+        }
+    }
+    Ok(())
 }
 
 proptest! {
@@ -266,6 +308,8 @@ proptest! {
                 }
             }
             prop_assert_eq!(doc.pattern(), &snapshots[cursor]);
+            prop_assert_eq!(mirrors_match(doc.pattern()), Ok(()));
+            prop_assert_eq!(oxy_pattern::lint::validate_structure(doc.pattern()), Ok(()));
             prop_assert!(oxy_pattern::lint::lint(doc.pattern()).iter().all(|i| matches!(
                 i,
                 oxy_pattern::lint::Issue::SeamLengthMismatch { .. }

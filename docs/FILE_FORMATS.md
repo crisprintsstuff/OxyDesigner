@@ -34,7 +34,7 @@ ignore this rotation and discard it on save.
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 6 },
+  "format_version": { "major": 1, "minor": 7 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json", "sim/state.bin"]
@@ -83,6 +83,12 @@ Format 1.6 adds `fold_angle` to internal lines: radians within ±170°,
 positive towards the outside of the garment, omitted when 0. See the
 [fixture](../crates/oxy-doc/tests/golden/lines_v1_6.json). Older files open
 with flat lines. Older readers ignore the angle and discard it on save.
+
+Format 1.7 adds `linked` to pieces: the ID of the piece that mirrors this one,
+omitted when there is none. Links are mutual and join pieces with matching
+outlines and line counts; anything else is refused as damaged. See the
+[fixture](../crates/oxy-doc/tests/golden/linked_v1_7.json). Older readers treat
+both pieces as independent and discard the link on save.
 
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer

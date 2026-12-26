@@ -25,7 +25,6 @@ pub struct Pattern {
     pub edges: Arena<EdgeId, Edge>,
     pub internal: Arena<LineId, InternalLine>,
     pub seams: Arena<SeamId, Seam>,
-    pub links: Vec<PieceLink>,          // symmetry / clone relationships
     pub sizes: SizeTable,               // grading
     pub revision: u64,
 }
@@ -41,6 +40,7 @@ pub struct Piece {
     pub layer: u8,
     pub particle_distance: f32,         // metres (default 0.02)
     pub flags: PieceFlags,              // frozen, hidden, deactivated, ...
+    pub linked: Option<PieceId>,        // mirror on the other side (ADR-0011)
     pub revision: u64,
 }
 
@@ -103,7 +103,7 @@ Notes:
 | `CreateDart` | Cut a wedge into an edge and sew its legs. Seams on the edge keep their remaining parts; internal (two-ended) darts are planned |
 | `Pleat` | Generate fold lines + folded tucks from parameters |
 | `CutPiece(line)`, `MergePieces(seam)` | Topology changes |
-| `MirrorPiece` / `UnfoldSymmetric` | Create linked mirrored pieces; symmetric editing |
+| `MirrorPieces`, `UnlinkPieces` | Create linked mirrors with their seams; make them independent (unfolding along an edge is planned) |
 | `AddSeam`, `SetSeamRange`, `ReverseSeam`, `DeleteSeam` | Sewing |
 | `SetGrain`, `SetSeamAllowance`, `AddNotch` | Annotations |
 | `OffsetEdge`, `SlashAndSpread` | Drafting operations |
@@ -126,9 +126,13 @@ entity as a `Patch`. Undo applies the befores and redo the afters, so
 reverting is exact by construction. A property test runs random command,
 undo and redo sequences against a snapshot model to check this.
 
-**Linked editing:** when a piece is linked (mirror/clone), the command layer
-replays the geometric part of an edit on the linked pieces. The tool layer
-never handles this.
+**Linked editing** ([ADR-0011](adr/0011-linked-mirrors.md)): when a piece has a
+linked mirror, commands replay shape and sewing edits on it through
+`oxy_pattern::linked`. The tool layer never handles this. Both sides hold the
+same piece-local geometry, so the replay uses the same values. If both sides of
+a point are dragged together, the first one leads. A seam is copied when all
+its edges are linked and the matching edges are free; a seam between a piece
+and its own mirror (a centre seam) has no copy.
 
 ## 5. Snapping and measurement
 

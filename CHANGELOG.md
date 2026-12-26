@@ -8,6 +8,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Linked mirrors: *Add linked mirror* copies the selected pieces to the other
+  side of the body with their seams. Shape, line, dart, notch and sewing edits
+  on either side then change both in one undo step. *Unlink mirror* makes them
+  independent. Project format 1.7 saves the link.
 - Internal line tool (`L`) for creases and drawing guides. Select a line to
   move, bend or delete it. Set a fold angle up to 170° outwards or inwards.
   Panels with straight creases, such as cuffs and hems, start already folded.

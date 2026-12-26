@@ -1,6 +1,6 @@
 # OxyDesigner roadmap
 
-*Last updated 2026-12-24 · v0.0.1 pre-alpha*
+*Last updated 2026-12-26 · v0.0.1 pre-alpha*
 
 Our goal is **functional feature parity with both CLO and Marvelous Designer**.
 A pattern maker should be able to produce a graded, sewable pattern. A character
@@ -43,8 +43,9 @@ Phase 2 includes [authored scene data](adr/0009-fitting-scene.md) and
 the M2 cuff workflow. Phase 3 now includes [partial sewing](TESTING_AND_VALIDATION.md#partial-sewing).
 [Internal lines and darts](TESTING_AND_VALIDATION.md#internal-lines-and-darts)
 cover creases, turned-up cuffs and hems, and darts cut from an edge.
-Notch matching and explicit ease controls are next for sewing, linked
-mirroring for drafting.
+[Linked mirrors](TESTING_AND_VALIDATION.md#linked-mirrors) keep both sides of a
+garment in step. Notch matching and explicit ease controls are next for
+sewing, cutting and joining pieces for drafting.
 
 ## Delivery sequence
 
@@ -77,9 +78,8 @@ draped and the same body returns. Reject a stale snapshot without losing edits.
 
 ### Phase 3 — Draft, sew and arrange (alpha)
 
-Complete linked symmetry, internal lines, darts, cutting, notches and seam
-walking. Edit partial seams and ease in either view. Add measured bodies,
-landmarks and reusable placement anchors. Test OxyCharacter and unrelated
+Complete internal darts, cutting, notches and seam walking. Edit partial
+seams and ease in either view. Add measured bodies, landmarks and reusable placement anchors. Test OxyCharacter and unrelated
 mesh imports. Start printable output once cutting contours are reliable.
 
 **M3** A new tester drafts and drapes a T-shirt from a blank project in under

@@ -1,0 +1,251 @@
+{
+  "pieces": {
+    "next": 3,
+    "items": {
+      "1": {
+        "name": "Left pocket",
+        "outline": [
+          {
+            "edge": 1,
+            "reversed": false
+          },
+          {
+            "edge": 2,
+            "reversed": false
+          },
+          {
+            "edge": 3,
+            "reversed": false
+          },
+          {
+            "edge": 4,
+            "reversed": false
+          }
+        ],
+        "transform": {
+          "rotation": 0.0,
+          "mirrored": false,
+          "translation": [
+            0.0,
+            0.0
+          ]
+        },
+        "grain_angle": 0.0,
+        "particle_distance": 0.02,
+        "layer": 0,
+        "flags": {
+          "hidden": false,
+          "frozen": false
+        },
+        "arrangement": {
+          "angle": 0.0,
+          "height": 1.1,
+          "radius": 0.25,
+          "offset": 0.0,
+          "axis": [
+            0.0,
+            0.0
+          ],
+          "wrap": true
+        },
+        "fabric": "",
+        "linked": 2
+      },
+      "2": {
+        "name": "Right pocket",
+        "outline": [
+          {
+            "edge": 5,
+            "reversed": false
+          },
+          {
+            "edge": 6,
+            "reversed": false
+          },
+          {
+            "edge": 7,
+            "reversed": false
+          },
+          {
+            "edge": 8,
+            "reversed": false
+          }
+        ],
+        "transform": {
+          "rotation": 0.0,
+          "mirrored": true,
+          "translation": [
+            0.26,
+            0.0
+          ]
+        },
+        "grain_angle": 0.0,
+        "particle_distance": 0.02,
+        "layer": 0,
+        "flags": {
+          "hidden": false,
+          "frozen": false
+        },
+        "arrangement": {
+          "angle": 0.0,
+          "height": 1.1,
+          "radius": 0.25,
+          "offset": 0.13999999999999999,
+          "axis": [
+            0.0,
+            0.0
+          ],
+          "wrap": true
+        },
+        "fabric": "",
+        "linked": 1
+      }
+    }
+  },
+  "vertices": {
+    "next": 9,
+    "items": {
+      "1": {
+        "piece": 1,
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "2": {
+        "piece": 1,
+        "pos": [
+          0.12,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "3": {
+        "piece": 1,
+        "pos": [
+          0.12,
+          0.14
+        ],
+        "kind": "Corner"
+      },
+      "4": {
+        "piece": 1,
+        "pos": [
+          0.0,
+          0.14
+        ],
+        "kind": "Corner"
+      },
+      "5": {
+        "piece": 2,
+        "pos": [
+          0.0,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "6": {
+        "piece": 2,
+        "pos": [
+          0.12,
+          0.0
+        ],
+        "kind": "Corner"
+      },
+      "7": {
+        "piece": 2,
+        "pos": [
+          0.12,
+          0.14
+        ],
+        "kind": "Corner"
+      },
+      "8": {
+        "piece": 2,
+        "pos": [
+          0.0,
+          0.14
+        ],
+        "kind": "Corner"
+      }
+    }
+  },
+  "edges": {
+    "next": 9,
+    "items": {
+      "1": {
+        "piece": 1,
+        "a": 1,
+        "b": 2,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "2": {
+        "piece": 1,
+        "a": 2,
+        "b": 3,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "3": {
+        "piece": 1,
+        "a": 3,
+        "b": 4,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "4": {
+        "piece": 1,
+        "a": 4,
+        "b": 1,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "5": {
+        "piece": 2,
+        "a": 5,
+        "b": 6,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "6": {
+        "piece": 2,
+        "a": 6,
+        "b": 7,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "7": {
+        "piece": 2,
+        "a": 7,
+        "b": 8,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      },
+      "8": {
+        "piece": 2,
+        "a": 8,
+        "b": 5,
+        "shape": "Line",
+        "seam_allowance": null,
+        "notches": []
+      }
+    }
+  },
+  "lines": {
+    "next": 1,
+    "items": {}
+  },
+  "seams": {
+    "next": 1,
+    "items": {}
+  }
+}

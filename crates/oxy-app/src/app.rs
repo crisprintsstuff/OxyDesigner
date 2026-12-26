@@ -805,6 +805,20 @@ impl OxyApp {
                     self.transform_selection(rotate, mirror);
                 }
             }
+            let p = self.doc.pattern();
+            let can_mirror = self
+                .doc
+                .selection
+                .pieces()
+                .iter()
+                .any(|&id| p.twin_piece(id).is_none());
+            if ui
+                .add_enabled(can_mirror, egui::Button::new("Add linked mirror"))
+                .clicked()
+            {
+                ui.close();
+                self.mirror_selected();
+            }
             if ui
                 .add_enabled(
                     has_pieces,
