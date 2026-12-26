@@ -1953,6 +1953,7 @@ dependencies = [
  "directories",
  "eframe",
  "egui-wgpu",
+ "oxy-avatar",
  "oxy-collision",
  "oxy-doc",
  "oxy-io",
@@ -1972,6 +1973,11 @@ dependencies = [
 [[package]]
 name = "oxy-avatar"
 version = "0.0.1"
+dependencies = [
+ "oxy-math",
+ "oxy-mesh",
+ "serde",
+]
 
 [[package]]
 name = "oxy-cli"
@@ -1981,7 +1987,9 @@ dependencies = [
  "oxy-collision",
  "oxy-doc",
  "oxy-io",
+ "oxy-math",
  "oxy-mesh",
+ "oxy-pattern",
  "oxy-sim",
  "tempfile",
 ]
@@ -1998,6 +2006,7 @@ name = "oxy-doc"
 version = "0.0.1"
 dependencies = [
  "crc32fast",
+ "oxy-avatar",
  "oxy-collision",
  "oxy-io",
  "oxy-material",
@@ -2018,6 +2027,7 @@ name = "oxy-io"
 version = "0.0.1"
 dependencies = [
  "gltf",
+ "oxy-avatar",
  "oxy-math",
  "oxy-mesh",
  "serde_json",
@@ -2061,6 +2071,7 @@ name = "oxy-pattern"
 version = "0.0.1"
 dependencies = [
  "approx",
+ "oxy-avatar",
  "oxy-math",
  "oxy-mesh",
  "proptest",

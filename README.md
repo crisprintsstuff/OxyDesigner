@@ -60,8 +60,8 @@ canvas share the center, with tools on the left and an inspector on the right.
 - **Fabric:** pick a preset (jersey, poplin, denim, silk, wool, chiffon,
   fleece, leather) and assign it to the selected or all pieces.
 - **Simulate:** place each piece in front of, behind or beside the avatar
-  (angle, tilt, height, distance, wrap or flat; *Left arm* / *Right arm* wrap
-  a sleeve around the placeholder's arms), run and pause the simulation
+  (angle, tilt, height, distance, wrap or flat), or hang it from a body part
+  such as the torso, an arm or a leg. Check the body's measurements, run and pause the simulation
   (`Space`), reset the drape, and tune substeps, sewing speed, damping,
   gravity, the floor and self-collision. In 3D, the **Grab** tool drags
   cloth while it simulates and the **Pin** tool pins or unpins cloth with a
@@ -190,8 +190,12 @@ start from arrangement with an override.
 
 Use OBJ or glTF to bring in an avatar from another app, including
 [OxyCharacter](https://github.com/crisprintsstuff/OxyCharacter). OxyDesigner
-and OxyCharacter share metres and Y-up coordinates. See the
+finds the body's joints, corrects its size and facing if needed, and moves
+your garment onto it. Undo restores the previous body and placement. Works
+best with a standing A- or T-pose. See the
 [format guide](docs/FILE_FORMATS.md) for project, import, and export details.
+
+![Starter shirt arranged and draped on an imported body](docs/images/fit-body.png)
 
 ## Command line
 
@@ -200,6 +204,7 @@ cargo run --release -p oxy-cli -- drape --sample=t-shirt --seconds 4 --export sh
 cargo run --release -p oxy-cli -- drape shirt.oxy --avatar body.glb --seconds 4 --export shirt-draped.glb
 ```
 
+`--avatar` moves the garment onto the body; add `--no-fit` to keep its placement.
 The CLI prints cloth metrics and chooses glTF or OBJ from the output extension.
 The editor binary is `oxydesigner`. Pass an `.oxy` project or avatar mesh to
 open it when the editor starts.

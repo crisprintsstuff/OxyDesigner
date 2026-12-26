@@ -223,6 +223,17 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
   - plane: rigid transform plus offset along normal
   - cylinder: wrap 2D x-coordinate around the cylinder (arc length preserving)
     at a radius = body radius + clearance
+- Anchors are derived from the body (`oxy_avatar::Body`). Joint landmarks give
+  each part an axis; slicing the mesh across it gives the part's radius and
+  the body's girths. A girth is the length of the slice's convex hull, as a
+  tape spans hollows. The chest is the widest girth up to the armpits; in a
+  T-pose the raised arms pull the outline out: it read 9 cm more than in an
+  A-pose on the body we tested.
+- A new body moves each piece from its nearest part on the old body to the
+  same part on the new one, keeping clearance and distance from the part's
+  top (`oxy_doc::fitting`). *Hang from* places a piece at the top of a part.
+  Sleeves and one-piece legs face outwards and close at the underarm or
+  inseam.
 - Pieces start with `x = wrapped rest positions`, `v = 0`.
 - Panels with straight creases that split them start folded
   (`oxy_doc::fold`): each flat region hinges rigidly on its neighbour, starting

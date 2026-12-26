@@ -10,6 +10,7 @@ Every file under `assets/` must be listed here (see docs/CLEAN_ROOM_POLICY.md §
 | `docs/images/banner.jpg` | Supplied by the project maintainer | Finished artwork; creation tool not recorded | MIT OR Apache-2.0, as part of this repository | 2026-12-26 |
 | `docs/images/editor-simulate.png` | The OxyDesigner Contributors | Linux screenshot of the built-in T-shirt on the placeholder avatar after re-sewing the sleeve | MIT OR Apache-2.0 | 2026-12-10 |
 | `docs/images/editor-narrow.png` | The OxyDesigner Contributors | Linux screenshot of the built-in T-shirt at 800 × 500 | MIT OR Apache-2.0 | 2026-12-10 |
+| `docs/images/fit-body.png` | The OxyDesigner Contributors | Linux screenshots of the built-in T-shirt on a body exported from OxyCharacter, whose base mesh is CC0 MakeHuman data. The body itself is not in this repository | MIT OR Apache-2.0 | 2026-12-26 |
 
 Not files, but recorded for review: the editor icons and the split-ring
 brand mark are drawn in code (`crates/oxy-app/src/theme.rs`,

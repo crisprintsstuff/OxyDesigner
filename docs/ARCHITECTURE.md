@@ -44,6 +44,7 @@
               ┌──────────────────┐
               │     oxy-math     │
               └──────────────────┘
+   oxy-pattern, oxy-io → oxy-avatar (landmarks)
    oxy-sim-gpu (Phase 6) depends on oxy-sim (shared types) + wgpu
 ```
 
@@ -64,7 +65,7 @@ Rules:
 | `oxy-collision` | BVH (SAH build, refit), signed distance fields, spatial hash, proximity queries, CCD (vertex-triangle, edge-edge cubic solves) | `Bvh`, `Sdf`, `SpatialHash`, `Contact` |
 | `oxy-sim` | Cloth state, constraints, XPBD solver, seams, pins, collisions, external forces, recording | `ClothWorld`, `Solver`, `Constraint*`, `SimFrame` |
 | `oxy-sim-gpu` | Compute shader solver mirroring `oxy-sim` | `GpuSolver` |
-| `oxy-avatar` | Avatar mesh, skeleton, skinning, poses, animation clips, anchor points, collision proxies, measurements | `Avatar`, `Skeleton`, `Clip`, `Anchor` |
+| `oxy-avatar` | Import corrections, landmarks, measurements, body-part anchors; later skeleton, skinning, poses, animation clips, collision proxies | `Landmarks`, `Body`, `Anchor`, `BodyPart` |
 | `oxy-doc` | Document (pattern + 3D scene + materials + avatar refs), command system, undo/redo, selection, project (de)serialisation, autosave | `Document`, `Command`, `History`, `Project` |
 | `oxy-io` | Import/export adapters (OBJ, glTF, USD(A), SVG, PDF, DXF, PC2/MDD) | `Importer`, `Exporter` traits |
 | `oxy-render` | wgpu renderer: 3D viewport (PBR, shadows, picking), 2D pattern canvas (vector rendering via tessellation), overlays/gizmos | `Renderer`, `Viewport3d`, `Canvas2d` |

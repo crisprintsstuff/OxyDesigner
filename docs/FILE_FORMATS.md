@@ -34,7 +34,7 @@ ignore this rotation and discard it on save.
 // manifest.json
 {
   "format": "oxydesigner-project",
-  "format_version": { "major": 1, "minor": 7 },
+  "format_version": { "major": 1, "minor": 8 },
   "app_version": "0.0.1",
   "units": "m",
   "entries": ["pattern.json", "sim/state.bin"]
@@ -89,6 +89,15 @@ omitted when there is none. Links are mutual and join pieces with matching
 outlines and line counts; anything else is refused as damaged. See the
 [fixture](../crates/oxy-doc/tests/golden/linked_v1_7.json). Older readers treat
 both pieces as independent and discard the link on save.
+
+Format 1.8 adds optional `landmarks` to `avatar`: joint positions in metres,
+in the same space as the avatar's positions. `neck` is one point; `shoulder`,
+`elbow`, `wrist`, `hip`, `knee` and `ankle` are `[left, right]` pairs.
+They are omitted for props and older files. Without them the mesh is measured
+when needed, and opening a file never moves its pieces. Files with impossible landmarks are refused as
+damaged. Older readers ignore them and drop them on save. See the
+[fixture](../crates/oxy-doc/tests/golden/landmarks_v1_8.json) and
+[ADR-0012](adr/0012-body-landmarks.md).
 
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer

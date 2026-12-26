@@ -23,6 +23,7 @@ Terms used throughout the code and docs. Code identifiers are in `monospace`.
 | Grading | `GradeRule`, `SizeTable` | Rules that derive other sizes from a base pattern |
 | Particle distance | `Piece::particle_distance` | Target mesh edge length; controls sim resolution |
 | Placement anchor | `Anchor` | Avatar-attached frame/shape used to place pieces before sewing |
+| Landmark | `Landmarks` | Joint position on a body, used to measure it and place pieces |
 | Arrangement | — | Initial 3D placement of pieces around the avatar |
 | Sewing phase | — | Simulation period during which seam gaps are closed progressively |
 | Pin | `Pin` | Constraint fixing a particle to a world position |

@@ -1,3 +1,4 @@
+use crate::fitting;
 use oxy_math::{Curve2, DVec2, Transform2};
 use oxy_pattern::linked;
 use oxy_pattern::ops::{self, EditError};
@@ -24,6 +25,10 @@ pub trait Command {
 pub enum PatternCommand {
     /// Replace the embedded body or switch to the placeholder.
     SetAvatar(Option<std::sync::Arc<Avatar>>),
+    /// Replace the avatar and move every piece onto the same part of the new
+    /// body ([`crate::fitting::refit`]). Pieces stay put when either avatar is
+    /// not shaped like a body.
+    FitAvatar(Option<std::sync::Arc<Avatar>>),
     /// Replace editable solver settings.
     SetSimulation(Simulation),
     /// Replace all authored pins.
@@ -103,6 +108,7 @@ impl Command for PatternCommand {
         use PatternCommand::*;
         match self {
             SetAvatar(_) => "Replace avatar",
+            FitAvatar(_) => "Dress avatar",
             SetSimulation(_) => "Simulation settings",
             SetPins(_) => "Edit pins",
             CreatePolygon { .. }
@@ -149,6 +155,16 @@ impl Command for PatternCommand {
                     .scene()
                     .validate(rec.pattern())
                     .map_err(EditError::InvalidParameter)
+            }
+            FitAvatar(a) => {
+                let from = fitting::body_of(rec.pattern().scene().avatar.as_deref());
+                SetAvatar(a.clone()).apply(rec)?;
+                if let (Some(from), Some(to)) = (from, fitting::body_of(a.as_deref())) {
+                    for (id, arrangement) in fitting::refit(rec.pattern(), &from, &to) {
+                        ops::set_arrangement(rec, id, arrangement)?;
+                    }
+                }
+                Ok(())
             }
             SetSimulation(s) => {
                 rec.scene_mut().simulation = *s;

@@ -373,6 +373,7 @@ fn authored_scene_is_undoable_and_in_recovery_copies() {
         name: "Test triangle".into(),
         positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
         triangles: vec![[0, 1, 2]],
+        landmarks: None,
     };
     assert!(
         doc.execute(&C::SetAvatar(Some(body.into())))
@@ -461,6 +462,7 @@ fn fitting_cache_is_optional_and_bound_to_the_authored_scene() {
             name: "Triangle".into(),
             positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
             triangles: vec![[0, 1, 2]],
+            landmarks: None,
         }
         .into(),
     )))
@@ -604,4 +606,50 @@ fn strip_fold_angles(value: &mut serde_json::Value) {
         serde_json::Value::Array(items) => items.iter_mut().for_each(strip_fold_angles),
         _ => {}
     }
+}
+
+#[test]
+fn landmarks_are_saved_and_avatars_from_before_1_8_open_without_them() {
+    use oxy_math::Vec3;
+    use oxy_pattern::Avatar;
+    let mut doc = Document::default();
+    let avatar = Avatar {
+        name: "Body".into(),
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+        triangles: vec![[0, 1, 2]],
+        landmarks: Some(oxy_avatar::Landmarks::placeholder()),
+    };
+    doc.execute(&C::SetAvatar(Some(avatar.clone().into())))
+        .unwrap();
+    let output = serde_json::to_string_pretty(doc.pattern()).unwrap();
+    let golden = golden_dir().join("landmarks_v1_8.json");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &output).unwrap();
+    }
+    assert_eq!(output, std::fs::read_to_string(golden).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("body.oxy");
+    doc.save_as(&path).unwrap();
+    assert_eq!(Document::open(&path).unwrap().pattern(), doc.pattern());
+
+    // Without landmarks an avatar is written exactly as format 1.7 wrote it.
+    let mut value: serde_json::Value = serde_json::from_str(&output).unwrap();
+    value["scene"]["avatar"]
+        .as_object_mut()
+        .unwrap()
+        .remove("landmarks")
+        .unwrap();
+    let old: Pattern = serde_json::from_value(value).unwrap();
+    assert_eq!(old.scene().avatar.as_ref().unwrap().landmarks, None);
+    assert!(!serde_json::to_string(&old).unwrap().contains("landmarks"));
+
+    // Joints that make no body are refused instead of placing pieces wildly.
+    let mut upside_down = avatar;
+    if let Some(l) = &mut upside_down.landmarks {
+        std::mem::swap(&mut l.hip, &mut l.ankle);
+    }
+    assert!(
+        doc.execute(&C::SetAvatar(Some(upside_down.into())))
+            .is_err()
+    );
 }

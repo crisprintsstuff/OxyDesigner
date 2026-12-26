@@ -14,6 +14,8 @@ workspace = true
 
 [dependencies]
 oxy-doc.workspace = true
+oxy-math.workspace = true
+oxy-pattern.workspace = true
 oxy-io.workspace = true
 oxy-mesh.workspace = true
 oxy-sim.workspace = true

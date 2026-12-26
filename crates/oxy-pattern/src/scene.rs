@@ -1,5 +1,6 @@
 //! Authored fitting data. Solver state lives outside the pattern.
 use crate::{Pattern, PieceId};
+use oxy_avatar::Landmarks;
 use oxy_math::{DVec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -11,6 +12,10 @@ pub struct Avatar {
     pub name: String,
     pub positions: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
+    /// Joint positions from the file's skeleton or measured at import.
+    /// Format 1.8. Without them the mesh is measured again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmarks: Option<Landmarks>,
 }
 
 /// Attachment in piece-local rest metres with a fixed world target in metres.
@@ -73,6 +78,11 @@ impl Scene {
         {
             return Err("invalid avatar geometry".into());
         }
+        if let Some(a) = &self.avatar
+            && a.landmarks.is_some_and(|l| !l.is_plausible())
+        {
+            return Err("invalid avatar landmarks".into());
+        }
         Ok(())
     }
 
@@ -112,6 +122,7 @@ mod tests {
             name: String::new(),
             positions: vec![Vec3::NAN, Vec3::X, Vec3::Y],
             triangles: vec![[0, 1, 2]],
+            landmarks: None,
         }));
         assert!(scene.validate(&p).is_err());
     }

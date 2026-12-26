@@ -18,7 +18,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use oxy_collision::TriangleBvh;
-use oxy_doc::{Document, drape};
+use oxy_doc::{Document, PatternCommand, drape};
+use oxy_math::Vec3;
 
 const HELP: &str = "\
 oxy-cli drape <project.oxy | --sample> [options]
@@ -28,7 +29,9 @@ Simulate a project's garment on an avatar and print metrics.
 Options:
   --sample[=NAME]      use a starter garment instead of a project:
                        tank-top (default) or t-shirt
-  --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: project body or placeholder
+  --avatar MESH        avatar mesh (.obj, .gltf, .glb); default: project body or
+                       placeholder. The garment moves onto the new body.
+  --no-fit             with --avatar: leave the pieces where the project has them
   --seconds S          simulated time (default 4)
   --export OUT         write the draped garment: OUT.glb (glTF) or OUT.obj (+ .mtl)
   --no-self-collision  disable cloth–cloth collision
@@ -42,6 +45,8 @@ struct DrapeArgs {
     /// Starter garment name, when no project is given.
     sample: Option<String>,
     avatar: Option<PathBuf>,
+    /// Move the garment onto `avatar`.
+    fit: bool,
     seconds: f32,
     export: Option<PathBuf>,
     self_collision: bool,
@@ -69,6 +74,7 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
     let mut d = DrapeArgs {
         seconds: 4.0,
         self_collision: true,
+        fit: true,
         ..DrapeArgs::default()
     };
     while let Some(a) = it.next() {
@@ -94,6 +100,7 @@ fn parse(args: &[String]) -> anyhow::Result<Cmd> {
                 }
             }
             "--export" => d.export = Some(value("--export")?.into()),
+            "--no-fit" => d.fit = false,
             "--no-self-collision" => d.self_collision = false,
             s if s.starts_with("--") => bail!("unknown option `{s}`"),
             _ if d.project.is_none() => d.project = Some(a.into()),
@@ -112,6 +119,16 @@ fn project_settings(doc: &Document, args: &DrapeArgs) -> oxy_sim::SimSettings {
     settings
 }
 
+/// Particles more than a millimetre inside the body, and the deepest one in
+/// metres. Looks for skin within 5 cm.
+fn below_skin(body: &TriangleBvh, particles: &[Vec3]) -> (usize, f32) {
+    particles
+        .iter()
+        .filter_map(|p| Some(-body.closest_point(*p, 0.05)?.signed_distance(*p)))
+        .filter(|depth| *depth > 0.001)
+        .fold((0, 0.0), |(n, deepest), d| (n + 1, d.max(deepest)))
+}
+
 /// Run a drape and return the metrics line.
 fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     let mut doc = match &a.project {
@@ -121,22 +138,38 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
             oxy_doc::sample::by_name(name).with_context(|| format!("unknown sample `{name}`"))?
         }
     };
-    let avatar = match &a.avatar {
-        Some(p) => {
-            oxy_io::import_avatar(p)
-                .with_context(|| format!("importing {}", p.display()))?
-                .0
+    if let Some(path) = &a.avatar {
+        let p =
+            oxy_io::import_avatar(path).with_context(|| format!("importing {}", path.display()))?;
+        for note in p.corrections.notes() {
+            eprintln!("Avatar {note}.");
         }
-        None => match &doc.pattern().scene().avatar {
-            Some(body) => {
-                oxy_mesh::TriMesh::from_positions(body.positions.clone(), body.triangles.clone())?
-            }
-            None => oxy_mesh::primitives::placeholder_figure(),
-        },
+        let avatar = Some(std::sync::Arc::new(oxy_pattern::Avatar {
+            name: path.display().to_string(),
+            positions: p.mesh.positions,
+            triangles: p.mesh.triangles,
+            landmarks: p.landmarks,
+        }));
+        doc.execute(&if a.fit {
+            PatternCommand::FitAvatar(avatar)
+        } else {
+            PatternCommand::SetAvatar(avatar)
+        })?;
+    }
+    let avatar = match &doc.pattern().scene().avatar {
+        Some(body) => {
+            oxy_mesh::TriMesh::from_positions(body.positions.clone(), body.triangles.clone())?
+        }
+        None => oxy_mesh::primitives::placeholder_figure(),
     };
     let body = TriangleBvh::new(&avatar.positions, &avatar.triangles);
     let settings = project_settings(&doc, a);
-    let mut d = drape::build(doc.pattern(), settings, Some(body), &BTreeMap::new());
+    let mut d = drape::build(
+        doc.pattern(),
+        settings,
+        Some(body.clone()),
+        &BTreeMap::new(),
+    );
     if a.avatar.is_none()
         && a.self_collision
         && let Some(snapshot) = doc.take_snapshot()
@@ -161,15 +194,18 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     let p = d.world.positions();
     let lowest = p.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
     let highest = p.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max);
+    let (inside, depth) = below_skin(&body, p);
     Ok(format!(
         "pieces {} · particles {} · seam links {} · simulated {:.1} s · widest seam gap {:.2} mm · \
-         height {lowest:.3}..{highest:.3} m · body contacts {} · cloth contacts {} · {ms:.1} ms/step{}{}",
+         height {lowest:.3}..{highest:.3} m · body contacts {} · \
+         below the skin {inside} (deepest {:.1} mm) · cloth contacts {} · {ms:.1} ms/step{}{}",
         d.pieces.len(),
         d.world.particle_count(),
         d.world.seam_link_count(),
         d.world.time(),
         stats.max_seam_gap * 1000.0,
         stats.contacts,
+        depth * 1000.0,
         stats.self_contacts,
         if d.skipped.is_empty() {
             String::new()
@@ -221,7 +257,21 @@ mod tests {
         assert_eq!(d.project, Some(PathBuf::from("shirt.oxy")));
         assert_eq!(d.seconds, 2.0);
         assert_eq!(d.export, Some(PathBuf::from("o.obj")));
-        assert!(!d.self_collision);
+        assert!(!d.self_collision && d.fit);
+        let Cmd::Drape(d) = parse(&args("drape a.oxy --avatar b.glb --no-fit")).unwrap() else {
+            panic!("expected drape");
+        };
+        assert!(!d.fit && d.avatar.is_some());
+    }
+
+    #[test]
+    fn counts_particles_below_the_skin() {
+        let cube = oxy_mesh::primitives::cuboid(Vec3::splat(0.1));
+        let body = TriangleBvh::new(&cube.positions, &cube.triangles);
+        let at = |x| Vec3::new(x, 0.0, 0.0);
+        let (n, depth) = below_skin(&body, &[at(0.12), at(0.0995), at(0.09), at(0.07)]);
+        assert_eq!(n, 2);
+        assert!((depth - 0.03).abs() < 1e-5);
     }
 
     #[test]

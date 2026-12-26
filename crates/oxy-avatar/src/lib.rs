@@ -1,4 +1,17 @@
-//! Avatars: meshes, skeletons, poses, animation clips and placement anchors.
+//! Avatars: landmarks, measurements and placement anchors.
 //!
-//! Planned in P2.7 / P3.3 of `docs/IMPLEMENTATION_PLAN.md`. This crate is a placeholder
-//! so the workspace layout and dependency graph exist from day one.
+//! [`import`] turns a mesh (and its joints, if the file has a skeleton) into
+//! an upright body in metres that faces +Z. [`Landmarks`] are its joint
+//! positions. [`Body`] measures the mesh around them and gives the
+//! [`Anchor`]s that pieces are placed on (`docs/SIMULATION.md` §7).
+//!
+//! Skinning, poses and clips are planned in P6.1 of
+//! `docs/IMPLEMENTATION_PLAN.md`.
+
+mod body;
+pub mod import;
+mod landmarks;
+mod section;
+
+pub use body::{Anchor, Body, BodyPart, Measurements};
+pub use landmarks::Landmarks;
