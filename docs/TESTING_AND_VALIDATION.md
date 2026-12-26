@@ -231,6 +231,25 @@ contacts and 20.7 to 22.0 ms/step, because layers now also collide while
 seams close. In rare runs a particle at a sharp corner of the box-shaped
 placeholder arm still jumps briefly, with or without folds.
 
+#### Linked mirrors
+
+1. On the starter shirt delete the right sleeve, select the left one and
+   choose **Add linked mirror**. The copy appears on the other arm and beside
+   the pattern, named *Right sleeve*, with its underarm seam. The status bar
+   says one seam to an unmirrored piece still needs sewing.
+2. Drag a hem corner of each sleeve in turn. The other follows, mirrored, and
+   a ring marks the matching point. Drag a corner across its own mirror: it
+   must not stick.
+3. Add a dart, undo it, sew the open armhole and play.
+4. Choose **Unlink mirror** and check that a drag changes only one side.
+
+[Linked sleeves](images/linked-mirror.png)
+
+`cargo test -p oxy-doc --test linked` mirrors a half bodice, darts it, sews
+the centres and drapes it on the placeholder. After 3 s on Linux the widest
+seam gap was below 0.01 mm and the sides matched within 2.5 mm. The random
+undo test in `--test history` compares every linked pair after each edit.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

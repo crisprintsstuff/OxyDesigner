@@ -77,7 +77,9 @@ picking. Scene persistence can start once selection references are defined.
   while retaining warnings for unintended mismatches.
 - [x] **Internal lines and edge darts (P1.5, P5.2).** Draw, bend and move
   creases and guides, set fold angles, and cut and sew darts from an edge.
-- [ ] **Drafting (P1.5, P1.8).** Link and unlink mirrors, add internal
+- [x] **Linked mirrors (P1.5).** Copy pieces and their seams to the other
+  side, edit either side, and unlink. A mirrored darted bodice drapes.
+- [ ] **Drafting (P1.5, P1.8).** Add internal
   (two-ended) darts and shapes, split by distance, cut, join, offset, slash
   and spread.
   Add reusable blocks, notch editing and seam walking. Preserve references
@@ -212,7 +214,7 @@ Conventions for every WP:
       parameter, piece area/bbox, hit testing (vertex/edge/piece) with
       a tolerance in metres
 - [x] Validation/linter (PATTERN_SYSTEM §10)
-- [ ] Holes, grading data, mirror/clone links (with P1.5 and P5.6)
+- [ ] Holes, grading data, clone links (mirror links are done; with P5.6)
 - **AC:** 100% of public functions documented; proptest for outline validity
   after random valid edits.
 
@@ -257,7 +259,8 @@ Conventions for every WP:
 
 ### P1.5 Advanced drafting (5 ew) — deps: P1.4
 - [x] Internal lines (folds and guides) and outline darts
-- [ ] Internal shapes, internal darts, cut/merge pieces, mirror/clone links with live linked editing, offset edge,
+- [x] Linked mirrors with live editing on either side
+- [ ] Internal shapes, internal darts, cut/merge pieces, offset edge,
       slash-and-spread
 - **AC:** create a dart-shaped bodice and mirrored half pieces; editing one
   side updates the mirror.

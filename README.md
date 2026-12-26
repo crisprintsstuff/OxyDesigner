@@ -148,7 +148,10 @@ edge midpoints, edges and a 10 mm grid (hold Alt to disable; Shift gives
 15° steps). While drawing, type a length in mm (or `300x200` for a
 rectangle) and press Enter. Right/middle-drag pans, scroll zooms at the
 cursor, `F` frames, `Esc` cancels, `Delete` removes selected pieces; *Edit*
-also rotates and flips them. *Edit* has undo/redo
+also rotates and flips them. **Add linked mirror** in Properties or *Edit* copies the selected pieces to the
+other side of the body; later shape, line, dart and sewing edits change both
+sides, until you choose **Unlink mirror**. Fabric, layer and placement stay
+separate. *Edit* has undo/redo
 (`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) and adds rectangle/ellipse pieces.
 *File* creates, opens and saves `.oxy` projects (`Ctrl+N`, `Ctrl+O`, `Ctrl+S`,
 `Ctrl+Shift+S`). Use Command in place of Ctrl on macOS. Unsaved work is autosaved
