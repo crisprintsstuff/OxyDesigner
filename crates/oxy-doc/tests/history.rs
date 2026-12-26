@@ -121,6 +121,9 @@ enum Op {
     MoveVertex(usize, f64, f64),
     Split(usize, f64),
     Notch(usize, f64),
+    MoveNotch(usize, usize, f64),
+    DeleteNotch(usize, usize),
+    Ease(usize, f64),
     Grain(usize, f64),
     Line(usize),
     MoveLine(usize, f64, f64),
@@ -147,6 +150,9 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(i, x, y)| Op::MoveVertex(i, x, y)),
         (any::<usize>(), 0.05..0.95f64).prop_map(|(i, u)| Op::Split(i, u)),
         (any::<usize>(), 0.0..1.0f64).prop_map(|(i, u)| Op::Notch(i, u)),
+        (any::<usize>(), 0usize..2, 0.0..1.0f64).prop_map(|(i, k, u)| Op::MoveNotch(i, k, u)),
+        (any::<usize>(), 0usize..2).prop_map(|(i, k)| Op::DeleteNotch(i, k)),
+        (any::<usize>(), c.clone()).prop_map(|(i, e)| Op::Ease(i, e)),
         (any::<usize>(), c.clone()).prop_map(|(i, a)| Op::Grain(i, a)),
         any::<usize>().prop_map(Op::Line),
         (any::<usize>(), c.clone(), c.clone()).prop_map(|(i, x, y)| Op::MoveLine(i, x, y)),
@@ -179,6 +185,12 @@ fn resolve(p: &Pattern, op: &Op) -> Option<C> {
     let edges: Vec<_> = p.edges().map(|(id, _)| id).collect();
     let verts: Vec<_> = p.vertices().map(|(id, _)| id).collect();
     let lines: Vec<_> = p.lines().map(|(id, _)| id).collect();
+    let seams: Vec<_> = p.seams().map(|(id, _)| id).collect();
+    let notched: Vec<_> = p
+        .edges()
+        .filter(|(_, e)| !e.notches.is_empty())
+        .map(|(id, _)| id)
+        .collect();
     Some(match *op {
         Op::Rect(w, h, x, y) => C::CreateRectangle {
             name: "r".into(),
@@ -194,7 +206,10 @@ fn resolve(p: &Pattern, op: &Op) -> Option<C> {
         Op::Translate(i, x, y) => C::TranslatePieces(vec![pick(&pieces, i)?], v(x, y)),
         Op::MoveVertex(i, x, y) => C::MoveVertices(vec![pick(&verts, i)?], v(x, y)),
         Op::Split(i, u) => C::SplitEdge(pick(&edges, i)?, u),
-        Op::Notch(i, u) => C::AddNotch(pick(&edges, i)?, u),
+        Op::MoveNotch(i, k, u) => C::MoveNotch(pick(&notched, i)?, k, u),
+        Op::DeleteNotch(i, k) => C::DeleteNotch(pick(&notched, i)?, k),
+        Op::Ease(i, e) => C::SetSeamEase(pick(&seams, i)?, e),
+        Op::Notch(i, u) => C::AddNotches(vec![(pick(&edges, i)?, u)]),
         Op::Grain(i, a) => C::SetGrainAngle(pick(&pieces, i)?, a),
         Op::Line(i) => C::AddInternalLine(
             pick(&pieces, i)?,
@@ -313,6 +328,7 @@ proptest! {
             prop_assert!(oxy_pattern::lint::lint(doc.pattern()).iter().all(|i| matches!(
                 i,
                 oxy_pattern::lint::Issue::SeamLengthMismatch { .. }
+                    | oxy_pattern::lint::Issue::NotchMismatch { .. }
                     | oxy_pattern::lint::Issue::SelfIntersecting(_)
                     | oxy_pattern::lint::Issue::ZeroLengthEdge(_)
                     | oxy_pattern::lint::Issue::FoldOutsidePiece(_)

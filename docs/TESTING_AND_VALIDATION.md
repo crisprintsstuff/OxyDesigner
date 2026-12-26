@@ -201,6 +201,46 @@ armhole, endpoint links, direction, undo/redo, archive round trip, invalid
 ranges and cancellation. The `seam_inspection` test covers isolated and
 stale 3D boundaries.
 
+#### Notches and ease
+
+1. In **Sewing**, select *Front + Back – Left sleeve* and pick *Notch* (`N`).
+   Point at the sleeve cap: a second ring shows the point sewn to it.
+2. Shift-click. Both sides get a notch joined by a solid line, and Properties
+   lists the lengths between them. Drag the cap's notch: the ease moves from
+   one section to the other. Undo and redo once each.
+3. Click the cap elsewhere. Properties and the pattern check report that the
+   notches do not match. Press Delete.
+4. Point near one end of an edge, type 40 and press Enter. The notch lies
+   40 mm from that end.
+5. Click the corner where the armhole meets the shoulder, then the middle of
+   the cap. They are matched.
+6. Set *Ease* to a value that is not the difference. A warning names both.
+   *Use difference* clears it.
+7. Simulate, pause, add a pair and save. The drape stays, and the save says
+   *with fitting*.
+
+[Notches on a puffed sleeve](images/notches.png)
+
+`cargo test -p oxy-pattern --test notches` covers pairing, reversal, corners
+and spacing. `cargo test -p oxy-doc --test notches` checks that notches are
+sewn vertex to vertex and that mirrors and undo follow.
+
+A T-shirt whose 579 mm sleeve cap is gathered into a 442 mm armhole, on the
+placeholder for 4 s (`oxy-cli drape`, Linux, one run each):
+
+| | Even | Notched 120 mm from the underarm |
+|---|---|---|
+| Widest seam gap | 0.45 mm | 1.35 mm |
+| Cloth below the skin | 0 | 0 |
+| Cloth contacts | 232 | 441 |
+| Time per step | 59.5 ms | 57.1 ms |
+
+The notched seam closes less tightly because all 137 mm of fullness is held in
+202 mm of armhole. The starter T-shirt has no notches and gives the same
+metrics as before the change (0.18 mm).
+
+![Even gathers on the left, gathers held at the shoulder on the right](images/notched-gathers.png)
+
 #### Internal lines and darts
 
 1. Open the tank top. Press `D` and drag from the front hem up into the

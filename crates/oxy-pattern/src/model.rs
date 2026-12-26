@@ -298,6 +298,11 @@ pub struct Seam {
     pub side_b: Vec<SeamSegment>,
     /// Sew `side_b` in the opposite direction.
     pub reversed: bool,
+    /// Metres by which `side_b` is meant to be longer than `side_a`
+    /// (negative: shorter). It does not change how the seam is sewn, only
+    /// which difference in length is a mistake.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ease: f64,
 }
 
 #[cfg(test)]

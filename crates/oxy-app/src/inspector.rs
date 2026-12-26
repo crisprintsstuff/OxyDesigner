@@ -63,6 +63,9 @@ impl OxyApp {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
                 ui.spacing_mut().slider_width = (ui.available_width() - 190.0).clamp(60.0, 160.0);
+                if self.workspace != Workspace::Simulate {
+                    self.notch_properties(ui);
+                }
                 match self.workspace {
                     Workspace::Pattern => self.piece_properties(ui),
                     Workspace::Sewing => self.seam_properties(ui),
@@ -414,10 +417,27 @@ impl OxyApp {
                 seam,
                 side_a,
                 side_b,
+            } => {
+                let ease = p.seam(*seam).map_or(0.0, |s| s.ease);
+                let name = self.seam_name(*seam);
+                let diff = side_b - side_a;
+                if ease == 0.0 {
+                    format!("{name}: sides differ by {}", fmt_mm(diff.abs()))
+                } else {
+                    format!(
+                        "{name}: ease is {} instead of {}",
+                        signed_mm(diff),
+                        signed_mm(ease)
+                    )
+                }
+            }
+            Issue::NotchMismatch {
+                seam,
+                side_a,
+                side_b,
             } => format!(
-                "{}: sides differ by {}",
-                self.seam_name(*seam),
-                fmt_mm((side_a - side_b).abs())
+                "{}: notches do not match ({side_a} and {side_b})",
+                self.seam_name(*seam)
             ),
             Issue::FoldOutsidePiece(id) => format!(
                 "{}: a fold leaves the piece or runs along its edge",
@@ -454,15 +474,15 @@ impl OxyApp {
     }
 
     fn seam_list(&mut self, ui: &mut egui::Ui) {
-        let rows: Vec<(SeamId, String, f64)> = self
+        let rows: Vec<(SeamId, String, f64, f64)> = self
             .doc
             .pattern()
             .seams()
             .map(|(id, s)| {
                 let p = self.doc.pattern();
                 let s = self.tools.preview(id, s);
-                let diff = (p.seam_side_length(&s.side_a) - p.seam_side_length(&s.side_b)).abs();
-                (id, self.seam_name(id), diff)
+                let diff = p.seam_side_length(&s.side_b) - p.seam_side_length(&s.side_a);
+                (id, self.seam_name(id), diff, s.ease)
             })
             .collect();
         if rows.is_empty() {
@@ -471,9 +491,13 @@ impl OxyApp {
                 "No seams yet. Pick the sew tool (S) and click two edges.",
             );
         }
-        for (i, (id, name, diff)) in rows.into_iter().enumerate() {
+        for (i, (id, name, diff, ease)) in rows.into_iter().enumerate() {
             let selected = self.tools.selected_seam == Some(id);
-            let trailing = format!("Δ {}", fmt_mm(diff));
+            let trailing = if ease != 0.0 && meant(diff, ease) {
+                format!("ease {}", fmt_mm(ease.abs()))
+            } else {
+                format!("Δ {}", fmt_mm((diff - ease).abs()))
+            };
             let swatch = SEAM_COLORS[i % SEAM_COLORS.len()];
             if theme::selectable_row(ui, id, Some(swatch), &name, &trailing, selected).clicked() {
                 self.tools.selected_seam = Some(id);
@@ -541,20 +565,67 @@ impl OxyApp {
                     return;
                 }
                 ui.label(RichText::new("Difference").color(TEXT_DIM));
-                let diff = (la - lb).abs();
-                ui.label(RichText::new(fmt_mm(diff)).color(if diff > 0.005 { WARN } else { TEXT }));
+                let diff = lb - la;
+                let color = if meant(diff, seam.ease) { TEXT } else { WARN };
+                ui.label(RichText::new(signed_mm(diff)).color(color))
+                    .on_hover_text("Second side minus first side");
                 ui.end_row();
             });
         if crate::sewing::overlaps(p, id, &seam) {
             ui.label(RichText::new("Overlapping stitches on the same edge").color(WARN));
         }
-        if !seam.side_b.is_empty() && (la - lb).abs() > 0.005 {
-            theme::caption(
-                ui,
-                "The longer side is eased (gathered) onto the shorter one.",
-            );
+        let sections = (!seam.side_b.is_empty()).then(|| p.seam_match(&seam));
+        if let Some(m) = &sections {
+            if !m.matched() {
+                let [a, b] = m.notches;
+                ui.label(RichText::new(format!("Notches do not match: {a} and {b}")).color(WARN));
+                theme::caption(
+                    ui,
+                    "Give both sides equally many to sew them notch to notch.",
+                );
+            } else if m.pairs.len() > 2 {
+                section_table(ui, &m.pairs);
+            } else if !meant(lb - la, 0.0) {
+                theme::caption(
+                    ui,
+                    "The longer side is eased evenly onto the shorter one. Notches (N) hold the ease in place.",
+                );
+            }
         }
         let Some(id) = id else { return };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Ease").color(TEXT_DIM));
+            let mut mm = seam.ease * 1000.0;
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut mm)
+                        .range(-10_000.0..=10_000.0)
+                        .suffix(" mm")
+                        .max_decimals(1)
+                        .speed(0.5),
+                )
+                .on_hover_text(
+                    "How much longer the second side is meant to be (negative: shorter). \
+                     Any other difference is reported.",
+                );
+            if r.changed() {
+                self.run(PatternCommand::SetSeamEase(id, mm / 1000.0));
+            }
+            if r.drag_stopped() || r.lost_focus() {
+                self.doc.end_interaction();
+            }
+            let diff = lb - la;
+            if !meant(diff, seam.ease)
+                && ui
+                    .button("Use difference")
+                    .on_hover_text("The sides are meant to differ by this much")
+                    .clicked()
+            {
+                self.doc.end_interaction();
+                self.run(PatternCommand::SetSeamEase(id, (diff * 1e4).round() / 1e4));
+                self.doc.end_interaction();
+            }
+        });
         ui.horizontal(|ui| {
             if ui
                 .button("Reverse")
@@ -893,6 +964,49 @@ impl OxyApp {
 
 /// "Front + Back – Left sleeve", or "Left sleeve (closing)" when a seam
 /// joins a single piece to itself.
+/// Whether a length difference is the intended ease.
+fn meant(diff: f64, ease: f64) -> bool {
+    (diff - ease).abs() <= oxy_pattern::lint::SEAM_LENGTH_TOLERANCE
+}
+
+/// Millimetres with a sign, for the second side of a seam minus the first.
+fn signed_mm(m: f64) -> String {
+    // Avoid "-0.0".
+    let mm = (m * 1e4).round() / 10.0;
+    if mm == 0.0 {
+        "0.0 mm".into()
+    } else {
+        format!("{mm:+.1} mm")
+    }
+}
+
+/// Lengths between matched notches, where the ease shows up.
+fn section_table(ui: &mut egui::Ui, pairs: &[[f64; 2]]) {
+    egui::Grid::new("seam-sections")
+        .num_columns(4)
+        .spacing([10.0, 2.0])
+        .show(ui, |ui| {
+            for head in ["Between notches", "First", "Second", "Ease"] {
+                ui.label(RichText::new(head).size(11.5).color(TEXT_DIM));
+            }
+            ui.end_row();
+            let last = pairs.len() - 1;
+            for (k, w) in pairs.windows(2).enumerate() {
+                let end = |i: usize| match i {
+                    0 => "start".to_owned(),
+                    i if i == last => "end".to_owned(),
+                    i => i.to_string(),
+                };
+                let (a, b) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                ui.label(format!("{} to {}", end(k), end(k + 1)));
+                ui.label(format!("{:.1}", a * 1000.0));
+                ui.label(format!("{:.1}", b * 1000.0));
+                ui.label(signed_mm(b - a));
+                ui.end_row();
+            }
+        });
+}
+
 fn seam_label(a: &[String], b: &[String]) -> String {
     if a.len() == 1 && a == b {
         format!("{} (closing)", a[0])

@@ -30,6 +30,7 @@ impl ToolState {
             side_a: self.sew.side_a.clone(),
             side_b: self.sew.side_b.clone(),
             reversed: false,
+            ease: 0.,
         };
         if let Some(d) = &self.partial.drag {
             if self.sew.on_b {

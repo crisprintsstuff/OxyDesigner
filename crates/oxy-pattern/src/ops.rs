@@ -582,15 +582,83 @@ pub fn set_seam_allowance(
     Ok(())
 }
 
-pub fn add_notch(rec: &mut Recorder<'_>, edge: EdgeId, u: f64) -> Result<(), EditError> {
+/// Notches are at least this far apart (metres). Closer to a corner than
+/// this they move onto it.
+pub const NOTCH_GAP: f64 = 0.001;
+
+/// `u` moved onto an end of the edge if it is closer than [`NOTCH_GAP`],
+/// with the edge's length.
+fn notch_place(rec: &Recorder<'_>, edge: EdgeId, u: f64) -> Result<(f64, f64), EditError> {
     if !(0.0..=1.0).contains(&u) {
         return Err(EditError::InvalidParameter(format!(
             "notch position {u} outside [0, 1]"
         )));
     }
+    let len = rec
+        .pattern()
+        .edge_length(edge)
+        .ok_or_else(|| missing(edge))?;
+    let u = if u * len < NOTCH_GAP {
+        0.0
+    } else if (1.0 - u) * len < NOTCH_GAP {
+        1.0
+    } else {
+        u
+    };
+    Ok((u, len))
+}
+
+pub fn add_notch(rec: &mut Recorder<'_>, edge: EdgeId, u: f64) -> Result<(), EditError> {
+    let (u, len) = notch_place(rec, edge, u)?;
     let e = rec.edge_mut(edge).ok_or_else(|| missing(edge))?;
+    if e.notches.iter().any(|n| (n.u - u).abs() * len < NOTCH_GAP) {
+        return Err(EditError::InvalidParameter(
+            "there is already a notch there".into(),
+        ));
+    }
     e.notches.push(Notch { u });
     e.notches.sort_by(|a, b| a.u.total_cmp(&b.u));
+    Ok(())
+}
+
+fn no_notch(edge: EdgeId, index: usize) -> EditError {
+    EditError::NotFound(format!("notch {index} on {edge}"))
+}
+
+/// Slide a notch along its edge. It stops short of its neighbours, so the
+/// order of the notches never changes.
+pub fn move_notch(
+    rec: &mut Recorder<'_>,
+    edge: EdgeId,
+    index: usize,
+    u: f64,
+) -> Result<(), EditError> {
+    let (mut u, len) = notch_place(rec, edge, u)?;
+    let e = rec.edge_mut(edge).ok_or_else(|| missing(edge))?;
+    let gap = NOTCH_GAP / len.max(1e-9);
+    if index >= e.notches.len() {
+        return Err(no_notch(edge, index));
+    }
+    if let Some(next) = e.notches.get(index + 1) {
+        u = u.min(next.u - gap);
+    }
+    if index > 0 {
+        u = u.max(e.notches[index - 1].u + gap);
+    }
+    // No room: stay between the neighbours.
+    if !(0.0..=1.0).contains(&u) || e.notches.get(index + 1).is_some_and(|n| u >= n.u) {
+        return Ok(());
+    }
+    e.notches[index].u = u;
+    Ok(())
+}
+
+pub fn delete_notch(rec: &mut Recorder<'_>, edge: EdgeId, index: usize) -> Result<(), EditError> {
+    let e = rec.edge_mut(edge).ok_or_else(|| missing(edge))?;
+    if index >= e.notches.len() {
+        return Err(no_notch(edge, index));
+    }
+    e.notches.remove(index);
     Ok(())
 }
 
@@ -797,7 +865,17 @@ pub fn add_seam(
         side_a,
         side_b,
         reversed,
+        ease: 0.0,
     }))
+}
+
+/// Set how much longer the second side is meant to be, in metres.
+pub fn set_seam_ease(rec: &mut Recorder<'_>, seam: SeamId, ease: f64) -> Result<(), EditError> {
+    if !ease.is_finite() {
+        return Err(EditError::InvalidParameter("ease must be a length".into()));
+    }
+    rec.seam_mut(seam).ok_or_else(|| missing(seam))?.ease = ease;
+    Ok(())
 }
 
 fn validate_range(rec: &Recorder<'_>, g: SeamSegment) -> Result<(), EditError> {

@@ -99,6 +99,15 @@ lines show through the garment and avatar. Isolate a panel or use the list
 when lines overlap. Click empty space to clear the seam. Choose **Sew** for
 whole edges or **Partial** for ranges.
 
+**Match points and ease** — Pick **Notch** (`N`) and Shift-click a sewn edge
+to mark the points on both sides that must meet. When both sides have equally
+many notches, they are sewn notch to notch and any extra length stays between
+them: gather a puffed sleeve at the shoulder and keep it smooth underneath.
+Drag a notch to move the fullness. If one side is meant to be longer, set the
+seam's **Ease** in Properties and only other differences are reported.
+
+![Notches holding the fullness of a sleeve cap between them](docs/images/notches.png)
+
 **Leave an opening** — In **Sewing → Inspect**, select a seam and drag a
 round handle along its edge in either view. The filled handle marks the
 start and the hollow one marks the end. The arrows and matching marks move
@@ -142,7 +151,8 @@ box-selects on empty space; **Polygon** (`P`), **Rectangle** (`R`) and
 **Bend** (`B`) curves an edge or internal line through the cursor;
 **Internal line** (`L`) places a line inside a piece with two clicks;
 **Dart** (`D`) cuts a dart from an edge to where you release and sews it shut
-(type `30x100` over an edge for an exact width and depth). Select an internal
+(type `30x100` over an edge for an exact width and depth); **Notch** (`N`)
+marks a point on an edge for sewing. Select an internal
 line to set its fold angle, or make it a guide that leaves the cloth alone.
 For a cuff or hem, draw the line from edge to edge, set the angle, then reset
 the drape so the panel starts folded. Points snap to corners, line ends,

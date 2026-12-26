@@ -12,11 +12,17 @@ pub enum Issue {
     OutlineNotClosed(PieceId),
     SelfIntersecting(PieceId),
     ZeroLengthEdge(EdgeId),
-    /// The two sides of a seam differ in length by more than the tolerance.
+    /// The two sides of a seam do not differ in length by its ease.
     SeamLengthMismatch {
         seam: SeamId,
         side_a: f64,
         side_b: f64,
+    },
+    /// The sides have different numbers of notches, so none are matched.
+    NotchMismatch {
+        seam: SeamId,
+        side_a: usize,
+        side_b: usize,
     },
     /// A crease leaves its piece or runs along its edge, so it cannot fold.
     FoldOutsidePiece(LineId),
@@ -24,7 +30,7 @@ pub enum Issue {
     DanglingReference(String),
 }
 
-/// Seam sides may differ by this much (metres) before a warning.
+/// Seam sides may miss their ease by this much (metres) before a warning.
 pub const SEAM_LENGTH_TOLERANCE: f64 = 0.002;
 
 /// Check the whole pattern and return every issue found.
@@ -78,8 +84,16 @@ pub fn lint(p: &Pattern) -> Vec<Issue> {
             continue;
         }
         let (a, b) = (p.seam_side_length(&s.side_a), p.seam_side_length(&s.side_b));
-        if (a - b).abs() > SEAM_LENGTH_TOLERANCE {
+        if (b - a - s.ease).abs() > SEAM_LENGTH_TOLERANCE {
             out.push(Issue::SeamLengthMismatch {
+                seam: id,
+                side_a: a,
+                side_b: b,
+            });
+        }
+        let [a, b] = p.seam_match(s).notches;
+        if a != b {
+            out.push(Issue::NotchMismatch {
                 seam: id,
                 side_a: a,
                 side_b: b,
@@ -177,6 +191,9 @@ pub fn validate_structure(p: &Pattern) -> Result<(), String> {
     for (id, s) in p.seams() {
         if s.side_a.is_empty() || s.side_b.is_empty() {
             return Err(format!("{id}: empty side"));
+        }
+        if !s.ease.is_finite() {
+            return Err(format!("{id}: invalid ease"));
         }
         for g in s.side_a.iter().chain(&s.side_b) {
             let in_range = |x: f64| (0.0..=1.0).contains(&x);

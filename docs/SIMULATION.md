@@ -197,7 +197,9 @@ ranges (e.g. KES-F/FAST measurement studies), not copied from any product.
 1. **Seam definition** (pattern level): ordered pairs of edge segments
    `(A[t0..t1], B[s0..s1])`, possibly N:M (several segments per side).
    Direction flag for reversed seams.
-2. **Parameter matching:** each side is parameterised by normalised arc length.
+2. **Parameter matching:** each side is parameterised by normalised arc length,
+   shifted so that matched notches get equal parameters. Notches are mesh
+   vertices, so they are sewn vertex to vertex.
    Mesh generation inserts vertices on both sides at matching parameters
    (union of both samplings, within particle-distance tolerance), so seams
    become vertex-to-vertex pairs. Where counts cannot match (N:M or

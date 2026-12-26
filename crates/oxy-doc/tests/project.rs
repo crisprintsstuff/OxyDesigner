@@ -44,7 +44,7 @@ fn sample() -> Document {
     let pieces: Vec<_> = doc.pattern().pieces().map(|(id, _)| id).collect();
     let e0 = doc.pattern().piece_edges(pieces[0]);
     let e1 = doc.pattern().piece_edges(pieces[1]);
-    doc.execute(&C::AddNotch(e0[0], 0.5)).unwrap();
+    doc.execute(&C::AddNotches(vec![(e0[0], 0.5)])).unwrap();
     doc.execute(&C::SetSeamAllowance(vec![e0[0], e0[1]], Some(0.01)))
         .unwrap();
     doc.execute(&C::AddInternalLine(
@@ -652,4 +652,43 @@ fn landmarks_are_saved_and_avatars_from_before_1_8_open_without_them() {
         doc.execute(&C::SetAvatar(Some(upside_down.into())))
             .is_err()
     );
+}
+
+#[test]
+fn ease_is_saved_and_seams_without_it_read_as_before_1_9() {
+    let mut doc = Document::default();
+    let mut edges = Vec::new();
+    for (w, x) in [(0.4, 0.0), (0.42, 1.0)] {
+        doc.execute(&C::CreateRectangle {
+            name: "Panel".into(),
+            size: v(w, 0.2),
+            transform: Transform2::from_translation(v(x, 0.0)),
+        })
+        .unwrap();
+        let id = doc.pattern().pieces().last().unwrap().0;
+        edges.push(doc.pattern().piece_edges(id)[0]);
+    }
+    doc.execute(&C::AddSeam {
+        side_a: vec![SeamSegment::whole(edges[0])],
+        side_b: vec![SeamSegment::whole(edges[1])],
+        reversed: false,
+    })
+    .unwrap();
+    let plain = serde_json::to_string_pretty(doc.pattern()).unwrap();
+    assert!(!plain.contains("ease"), "written as format 1.8 wrote it");
+
+    let seam = doc.pattern().seams().next().unwrap().0;
+    doc.execute(&C::SetSeamEase(seam, 0.02)).unwrap();
+    doc.execute(&C::AddNotches(vec![(edges[0], 0.5), (edges[1], 0.4)]))
+        .unwrap();
+    let output = serde_json::to_string_pretty(doc.pattern()).unwrap();
+    let golden = golden_dir().join("ease_v1_9.json");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden, &output).unwrap();
+    }
+    assert_eq!(output, std::fs::read_to_string(golden).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ease.oxy");
+    doc.save_as(&path).unwrap();
+    assert_eq!(Document::open(&path).unwrap().pattern(), doc.pattern());
 }

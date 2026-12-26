@@ -132,6 +132,27 @@ impl Garment {
         crate::sewing::clip(&self.edge_path(pattern, vp, rect, seg.edge), seg)
     }
 
+    /// Dots on a sewn range, so that matched notches can be seen to meet.
+    fn paint_notches(
+        &self,
+        painter: &Painter,
+        pattern: &Pattern,
+        vp: Mat4,
+        rect: Rect,
+        seg: SeamSegment,
+    ) {
+        let Some(edge) = pattern.edge(seg.edge).filter(|e| !e.notches.is_empty()) else {
+            return;
+        };
+        let path = self.edge_path(pattern, vp, rect, seg.edge);
+        let range = seg.u0.min(seg.u1)..=seg.u0.max(seg.u1);
+        for n in edge.notches.iter().filter(|n| range.contains(&n.u)) {
+            if let Some(at) = crate::sewing::point(&path, n.u) {
+                painter.circle(at, 3.5, theme::TEXT, Stroke::new(1.5, theme::CANVAS));
+            }
+        }
+    }
+
     pub fn seam_at(
         &self,
         pattern: &Pattern,
@@ -183,6 +204,7 @@ impl Garment {
                         active,
                         tools.sew_mode == SewMode::Inspect,
                     );
+                    self.paint_notches(painter, pattern, vp, rect, seg);
                 }
             }
         }

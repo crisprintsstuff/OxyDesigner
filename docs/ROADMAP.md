@@ -46,8 +46,9 @@ cover creases, turned-up cuffs and hems, and darts cut from an edge.
 [Linked mirrors](TESTING_AND_VALIDATION.md#linked-mirrors) keep both sides of a
 garment in step. [Imported bodies](TESTING_AND_VALIDATION.md#fitting-an-imported-body)
 are measured and the garment moves onto them. Their joints can be
-[adjusted by hand](TESTING_AND_VALIDATION.md#adjusting-joints). Notch matching and explicit ease controls are next for
-sewing, cutting and joining pieces for drafting.
+[adjusted by hand](TESTING_AND_VALIDATION.md#adjusting-joints). [Notches and ease](TESTING_AND_VALIDATION.md#notches-and-ease)
+control where fullness goes in a seam. Cutting and joining pieces is next for
+drafting.
 
 ## Delivery sequence
 
@@ -139,7 +140,7 @@ our own assets. Status reflects OxyDesigner v0.0.1.
 | Reference workflow | Status | Evidence needed |
 |---|---|---|
 | [CLO · sewing in 3D](https://support.clo3d.com/hc/en-us/articles/360007863993-3D-Sewing) | Partial | M3 create, inspect and edit on the body. Testers still need to time the full shirt workflow |
-| [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 direct curved ranges and an unsewn opening tested. Notch matching and explicit ease remain open |
+| [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 direct curved ranges and an unsewn opening tested. Notches match both sides and hold ease in place |
 | [Marvelous Designer · arrangement](https://support.marvelousdesigner.com/hc/en-us/sections/51986702397337-Arrangement) | Partial | M3 both sleeves move onto an imported body's arms. joints can be adjusted by hand. Timings remain open |
 | [CLO · fit analysis](https://support.clo3d.com/hc/en-us/articles/360052622933-CLO-Garment-Fit-Maps-Guide) | Missing | M4 compare the displayed result with the measured swatch |
 | [CLO · grading](https://support.clo3d.com/hc/en-us/sections/115003621087-Grading) | Missing | M6 verify the size table against five exported outlines |

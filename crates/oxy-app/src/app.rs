@@ -609,6 +609,13 @@ impl OxyApp {
                                         self.tools.sew_mode = mode;
                                     }
                                 }
+                                let on = self.tools.kind == ToolKind::Notch;
+                                if theme::chip(ui, "Notch", on, true)
+                                    .on_hover_text("Mark points that must meet (N)")
+                                    .clicked()
+                                {
+                                    self.tools.set_kind(ToolKind::Notch);
+                                }
                             } else {
                                 ui.label(RichText::new(self.tools.kind.label()).strong().color(TEXT));
                             }
@@ -696,48 +703,60 @@ impl OxyApp {
                     .inner_margin(Margin::symmetric(0, 8)),
             )
             .show(root, |ui| {
-                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for t in ToolKind::ALL {
-                        let tip = format!("{} ({:?})", t.label(), t.key());
-                        if theme::icon_button(ui, t.icon(), tip, self.tools.kind == t, true)
-                            .clicked()
-                        {
-                            self.tools.set_kind(t);
-                            if t == ToolKind::Sew {
-                                self.set_workspace(Workspace::Sewing);
+                // Short windows scroll; the bar would cover the icons.
+                egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            for t in ToolKind::ALL {
+                                let tip = format!("{} ({:?})", t.label(), t.key());
+                                if theme::icon_button(ui, t.icon(), tip, self.tools.kind == t, true)
+                                    .clicked()
+                                {
+                                    self.tools.set_kind(t);
+                                    if t == ToolKind::Sew {
+                                        self.set_workspace(Workspace::Sewing);
+                                    }
+                                }
                             }
-                        }
-                    }
-                    ui.add_space(6.0);
-                    for (t, icon, tip) in [
-                        (Tool3d::Grab, theme::Icon::Grab, "Grab cloth in 3D"),
-                        (Tool3d::Pin, theme::Icon::Pin, "Pin cloth in 3D"),
-                    ] {
-                        let on = self.workspace == Workspace::Simulate && self.garment.tool == t;
-                        if theme::icon_button(ui, icon, tip, on, true).clicked() {
-                            self.garment.tool = t;
-                            self.workspace = Workspace::Simulate;
-                        }
-                    }
-                    ui.add_space(6.0);
-                    if theme::icon_button(ui, theme::Icon::Frame, "Frame all (F)", false, true)
-                        .clicked()
-                    {
-                        self.frame_all();
-                    }
-                    if theme::icon_button(
-                        ui,
-                        theme::Icon::Mesh,
-                        "Show the simulation mesh",
-                        self.mesh_preview.enabled,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.mesh_preview.enabled = !self.mesh_preview.enabled;
-                    }
-                });
+                            ui.add_space(6.0);
+                            for (t, icon, tip) in [
+                                (Tool3d::Grab, theme::Icon::Grab, "Grab cloth in 3D"),
+                                (Tool3d::Pin, theme::Icon::Pin, "Pin cloth in 3D"),
+                            ] {
+                                let on =
+                                    self.workspace == Workspace::Simulate && self.garment.tool == t;
+                                if theme::icon_button(ui, icon, tip, on, true).clicked() {
+                                    self.garment.tool = t;
+                                    self.workspace = Workspace::Simulate;
+                                }
+                            }
+                            ui.add_space(6.0);
+                            if theme::icon_button(
+                                ui,
+                                theme::Icon::Frame,
+                                "Frame all (F)",
+                                false,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.frame_all();
+                            }
+                            if theme::icon_button(
+                                ui,
+                                theme::Icon::Mesh,
+                                "Show the simulation mesh",
+                                self.mesh_preview.enabled,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.mesh_preview.enabled = !self.mesh_preview.enabled;
+                            }
+                        });
+                    });
             });
     }
 
@@ -1017,9 +1036,12 @@ impl OxyApp {
                         );
                     if issues > 0 {
                         ui.label(
-                            RichText::new(format!("{issues} pattern warnings"))
-                                .size(11.0)
-                                .color(theme::WARN),
+                            RichText::new(format!(
+                                "{issues} pattern warning{}",
+                                if issues == 1 { "" } else { "s" }
+                            ))
+                            .size(11.0)
+                            .color(theme::WARN),
                         );
                     }
                     let reserve = 220.0;
@@ -1313,6 +1335,11 @@ impl OxyApp {
     }
 
     pub(crate) fn delete_selected(&mut self) {
+        // The notch tool never deletes the piece behind a notch.
+        if self.tools.kind == ToolKind::Notch {
+            self.delete_selected_notch();
+            return;
+        }
         let lines = self.doc.selection.lines();
         if !lines.is_empty() {
             let _ = self
@@ -1450,7 +1477,7 @@ impl OxyApp {
                             ("Shift+F", "Frame selected panels"),
                             ("I", "Isolate in 3D / restore all"),
                             ("Esc", "Cancel the current tool step"),
-                            ("Del", "Delete selected pieces"),
+                            ("Del", "Delete the selection, or the selected notch"),
                             (history.as_str(), "Undo / redo"),
                             ("3D click (Grab)", "Select panel · Shift/Ctrl toggles"),
                             ("3D drag (Joints)", "Move the avatar's joints while paused"),

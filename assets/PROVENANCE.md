@@ -12,6 +12,8 @@ Every file under `assets/` must be listed here (see docs/CLEAN_ROOM_POLICY.md §
 | `docs/images/editor-narrow.png` | The OxyDesigner Contributors | Linux screenshot of the built-in T-shirt at 800 × 500 | MIT OR Apache-2.0 | 2026-12-10 |
 | `docs/images/fit-body.png` | The OxyDesigner Contributors | Linux screenshots of the built-in T-shirt on a body exported from OxyCharacter, whose base mesh is CC0 MakeHuman data. The body itself is not in this repository | MIT OR Apache-2.0 | 2026-12-26 |
 | `docs/images/joints.png` | The OxyDesigner Contributors | Linux screenshot of the Joints tool on the body described above | MIT OR Apache-2.0 | 2026-12-26 |
+| `docs/images/notches.png` | The OxyDesigner Contributors | Linux screenshot of the Notch tool on a project-authored puffed-sleeve T-shirt | MIT OR Apache-2.0 | 2026-12-26 |
+| `docs/images/notched-gathers.png` | The OxyDesigner Contributors | Two Linux screenshots of that T-shirt draped without and with notches, side by side | MIT OR Apache-2.0 | 2026-12-26 |
 
 Not files, but recorded for review: the editor icons and the split-ring
 brand mark are drawn in code (`crates/oxy-app/src/theme.rs`,

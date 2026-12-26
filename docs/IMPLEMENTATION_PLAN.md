@@ -73,8 +73,9 @@ picking. Scene persistence can start once selection references are defined.
 - [x] **[Direct partial seams](TESTING_AND_VALIDATION.md#direct-partial-seams)
   (P2.6, P3.2).** Drag ranges in either view, combine multiple edges per
   side and commit one seam with directed arc coordinates.
-- [ ] **Sewing extensions (P2.6, P3.2).** Match notches and specify ease
-  while retaining warnings for unintended mismatches.
+- [x] **[Notches and ease](TESTING_AND_VALIDATION.md#notches-and-ease)
+  (P2.6, P3.2).** Match notches and specify ease while retaining warnings for
+  unintended mismatches ([ADR-0013](adr/0013-notch-matching.md)).
 - [x] **Internal lines and edge darts (P1.5, P5.2).** Draw, bend and move
   creases and guides, set fold angles, and cut and sew darts from an edge.
 - [x] **Linked mirrors (P1.5).** Copy pieces and their seams to the other
@@ -82,7 +83,7 @@ picking. Scene persistence can start once selection references are defined.
 - [ ] **Drafting (P1.5, P1.8).** Add internal
   (two-ended) darts and shapes, split by distance, cut, join, offset, slash
   and spread.
-  Add reusable blocks, notch editing and seam walking. Preserve references
+  Add reusable blocks and seam walking. Preserve references
   through edits. Exercise the mirrored bodice and partial opening.
 - [ ] **Body setup (P2.7, P3.3, P7.5).** Check units, facing and floor.
   Add measurements and editable landmarks with saved torso and limb anchors.
@@ -346,7 +347,7 @@ Conventions for every WP:
 - [x] Seam parameter matching by rest arc length (N:M sides);
       vertex-to-point seam links (`oxy_sim::pair_sides`)
 - [x] Sewing phase (progressive closure; gravity held until seams close);
-      [ ] seam fold angle, gather ratio
+      [x] notches hold gathers in place; [ ] seam fold angle
 - [ ] Mesh-time seam sampling hooks in `oxy-mesh`
 - **AC:** sewn-tube-around-cylinder test (TESTING §2).
 

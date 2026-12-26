@@ -8,6 +8,13 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- *Notch* (`N`) marks points on piece edges. Shift-click a sewn edge to mark
+  both sides at once, drag a notch along its edge, or type its position.
+  When both sides of a seam have equally many notches they are sewn notch to
+  notch, so gathers stay where you put them.
+- Seams have an *ease*: how much longer one side is meant to be. Only other
+  differences are reported. Properties lists the ease between notches.
+- Project format 1.9 saves the ease.
 - *Joints* in Simulate moves the joints of an imported avatar: drag them in 3D
   or type positions, on one side or both. Pieces on that part follow, the rest
   keep their drape and pins, and each move is one undo step. *Find from shape*
@@ -62,6 +69,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   an optional offscreen 3D timing test for Phase 1.
 
 ### Changed
+- The tool rail scrolls in short windows, and measurements beside the cursor
+  stay inside the pattern view.
 - Self-collision stays on while seams close, ignores cloth next to a crease
   at any mesh size, and separates layers that already overlap gently instead
   of throwing them apart.

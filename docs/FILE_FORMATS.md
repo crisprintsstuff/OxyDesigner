@@ -101,6 +101,13 @@ damaged. Older readers ignore them and drop them on save. See the
 [fixture](../crates/oxy-doc/tests/golden/landmarks_v1_8.json) and
 [ADR-0012](adr/0012-body-landmarks.md).
 
+Format 1.9 adds `ease` to seams: metres by which `side_b` is meant to be longer
+than `side_a`, omitted when zero. Edges have carried `notches` since 1.0; from
+1.9 they also decide which points of a seam meet
+([ADR-0013](adr/0013-notch-matching.md)). Older readers spread the seam evenly
+and drop the ease on save. See the
+[fixture](../crates/oxy-doc/tests/golden/ease_v1_9.json).
+
 Rules:
 - Unknown JSON fields and archive entries are ignored, so files from newer
   *minor* versions open. A newer *major* version is refused with a clear

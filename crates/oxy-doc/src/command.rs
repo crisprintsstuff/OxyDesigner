@@ -81,7 +81,11 @@ pub enum PatternCommand {
     SetLayer(PieceId, u8),
     SetFlags(PieceId, PieceFlags),
     SetSeamAllowance(Vec<EdgeId>, Option<f64>),
-    AddNotch(EdgeId, f64),
+    /// Notches at normalised arc lengths, usually one or a matching pair.
+    AddNotches(Vec<(EdgeId, f64)>),
+    /// Slide the n-th notch of an edge to a new position.
+    MoveNotch(EdgeId, usize, f64),
+    DeleteNotch(EdgeId, usize),
     AddInternalLine(PieceId, Curve2, LineKind),
     DeleteInternalLines(Vec<LineId>),
     /// Move or reshape an internal line (piece-local curve).
@@ -102,6 +106,8 @@ pub enum PatternCommand {
         index: usize,
         range: SeamSegment,
     },
+    /// How much longer the second side is meant to be, in metres.
+    SetSeamEase(SeamId, f64),
     DeleteSeam(SeamId),
     ReverseSeam(SeamId),
 }
@@ -136,7 +142,9 @@ impl Command for PatternCommand {
             SetLayer(..) => "Set layer",
             SetFlags(..) => "Set piece state",
             SetSeamAllowance(..) => "Set seam allowance",
-            AddNotch(..) => "Add notch",
+            AddNotches(..) => "Add notch",
+            MoveNotch(..) => "Move notch",
+            DeleteNotch(..) => "Delete notch",
             AddInternalLine(..) => "Add internal line",
             DeleteInternalLines(..) => "Delete internal line",
             SetLineCurve(..) => "Move internal line",
@@ -144,6 +152,7 @@ impl Command for PatternCommand {
             CreateDart(..) => "Add dart",
             AddSeam { .. } => "Sew",
             SetSeamRange { .. } => "Edit sewing range",
+            SetSeamEase(..) => "Set ease",
             DeleteSeam(..) => "Delete seam",
             ReverseSeam(..) => "Reverse seam",
         }
@@ -239,7 +248,9 @@ impl Command for PatternCommand {
             SetLayer(p, l) => ops::set_layer(rec, *p, *l),
             SetFlags(p, f) => ops::set_piece_flags(rec, *p, *f),
             SetSeamAllowance(es, w) => linked::set_seam_allowance(rec, es, *w),
-            AddNotch(e, u) => linked::add_notch(rec, *e, *u),
+            AddNotches(list) => linked::add_notches(rec, list),
+            MoveNotch(e, i, u) => linked::move_notch(rec, *e, *i, *u),
+            DeleteNotch(e, i) => linked::delete_notch(rec, *e, *i),
             AddInternalLine(p, c, k) => linked::add_internal_line(rec, *p, *c, *k).map(drop),
             DeleteInternalLines(ids) => linked::delete_internal_lines(rec, ids),
             SetLineCurve(l, c) => linked::set_line_curve(rec, *l, *c),
@@ -256,6 +267,7 @@ impl Command for PatternCommand {
                 index,
                 range,
             } => linked::set_seam_range(rec, *seam, *side_b, *index, *range),
+            SetSeamEase(s, ease) => linked::set_seam_ease(rec, *s, *ease),
             DeleteSeam(s) => linked::delete_seam(rec, *s),
             ReverseSeam(s) => linked::reverse_seam(rec, *s),
         }
@@ -270,6 +282,8 @@ impl Command for PatternCommand {
             SetEdgeShape(e, _) => Some(format!("shape {e:?}")),
             SetLineCurve(l, _) => Some(format!("line {l:?}")),
             SetLineFold(l, k, _) => Some(format!("fold {l:?} {k:?}")),
+            MoveNotch(e, i, _) => Some(format!("notch {e:?} {i}")),
+            SetSeamEase(s, _) => Some(format!("ease {s:?}")),
             SetTransform(p, _) => Some(format!("transform {p:?}")),
             SetSimulation(_) => Some("simulation".into()),
             // Slider drags in the inspector.
