@@ -68,12 +68,6 @@ Measure, Ruler/Guides, Trace (from 3D), Grade.
 
 **Implemented panel selection (P1.2, P3.4)**
 
-**Joints** (Simulate, paused, imported avatars) drags a joint on the plane
-through it that faces the camera, so its depth changes only when the view
-does. Where joints overlap the selected one wins, then the nearest. Release
-commits one `SetLandmarks`; Escape, losing focus or an impossible position
-leaves the document alone.
-
 A Grab click tests both faces of current drape triangles on the CPU. The
 nearest hit maps to a stable piece ID, triangle index and local rest point
 in metres using barycentric weights. The avatar BVH rejects occluded hits.
@@ -84,6 +78,12 @@ to Grab so the hidden tool cannot change pins.
 All views use document selection. Display highlights leave fabric data,
 export colours, undo and the drape unchanged. A plain miss clears selection,
 while an additive miss preserves it.
+
+**Joints** (Simulate, paused, imported avatars) drags a joint on the plane
+through it that faces the camera, so its depth changes only when the view
+does. Where joints overlap the selected one wins, then the nearest. Release
+commits one `SetLandmarks`; Escape, losing focus or an impossible position
+leaves the document alone.
 
 **Inspection controls**
 
