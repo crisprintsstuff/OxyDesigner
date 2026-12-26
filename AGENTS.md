@@ -33,9 +33,10 @@ crates/
   oxy-collision  triangle BVH, closest-point queries                             (no GPU)
   oxy-sim        XPBD cloth: membrane, bending, seams, pins, drag, body and
                  self contacts                                                   (no GPU)
-  oxy-avatar     avatars (placeholder crate)                                     (no GPU)
+  oxy-avatar     import corrections, landmarks, measurements, body-part anchors  (no GPU)
   oxy-doc        Document, commands, undo/redo, selection, .oxy projects,
-                 drape builder (pattern → ClothWorld), sample garments           (no GPU)
+                 drape builder (pattern → ClothWorld), fitting pieces to a body,
+                 sample garments                                                 (no GPU)
   oxy-io         OBJ/glTF mesh import, glTF (.glb) and OBJ + MTL garment export  (no GPU)
   oxy-render     wgpu offscreen views: 3D viewport and 2D pattern canvas
   oxy-app        eframe + egui editor, binary `oxydesigner`
@@ -65,6 +66,7 @@ cargo run --release -p oxy-app -- --workspace simulate --simulate --frames 240 -
 cargo test -p oxy-doc --release --lib drapes       # the starter garments drape (slow in debug)
 cargo run -p oxy-cli --release -- drape --sample=t-shirt   # headless drape metrics (ms/step, seam gap, contacts)
 cargo test -p oxy-doc --release --lib tank_top_metrics -- --ignored --nocapture   # with/without self-collision
+OXY_BODY=body.glb cargo test -p oxy-doc --release --test body   # fit and drape on a real exported body
 UPDATE_GOLDEN=1 cargo test -p oxy-doc --test project   # accept an intentional pattern.json change
 cargo run -p oxy-cli --release -- drape --sample=t-shirt --export /tmp/t.glb && \
   (cd tools/validate-gltf && npm install && node validate.mjs /tmp/t.glb)   # glTF validity

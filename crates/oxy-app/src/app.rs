@@ -83,6 +83,8 @@ struct LoadedModel {
     handle: MeshHandle,
     vertices: usize,
     triangles: usize,
+    /// Body parts and measurements; `None` for props.
+    body: Option<oxy_avatar::Body>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -119,6 +121,19 @@ pub struct OxyApp {
     show_help: bool,
     script: crate::Script,
     frames: u32,
+}
+
+/// What the user should know about an imported avatar.
+fn import_status(name: &str, p: &oxy_avatar::import::Prepared) -> String {
+    let height = p.mesh.bounds().size().y;
+    let mut parts = vec![format!("Loaded {name}"), format!("{height:.2} m tall")];
+    parts.extend(p.corrections.notes());
+    if p.landmarks.is_none() {
+        parts.push("no body found, pieces not moved".into());
+    } else if !(0.5..=2.6).contains(&height) {
+        parts.push("check its size".into());
+    }
+    parts.join(" · ")
 }
 
 impl OxyApp {
@@ -243,6 +258,8 @@ impl OxyApp {
             .screenshot
             .take()
             .expect("screenshot was requested");
+        // Nobody is there to answer "save changes?".
+        self.files.allow_close = true;
         let ctx2 = ctx.clone();
         ctx.request_screenshot(move |image| {
             match save_png(&path, &image) {
@@ -261,6 +278,7 @@ impl OxyApp {
         let handle = self.gpu.viewport.add_mesh(&rs.device, mesh, AVATAR_COLOR);
         self.model = Some(LoadedModel {
             avatar: self.doc.pattern().scene().avatar.clone(),
+            body: oxy_doc::fitting::body_of(self.doc.pattern().scene().avatar.as_deref()),
             name,
             handle,
             vertices: mesh.vertex_count(),
@@ -299,20 +317,19 @@ impl OxyApp {
 
     fn load_mesh(&mut self, path: &Path) {
         match oxy_io::import_avatar(path) {
-            Ok((mesh, scaled)) => {
-                if scaled {
-                    tracing::info!("scaled {} from centimetres to metres", path.display());
-                }
+            Ok(imported) => {
                 let name = path.file_name().map_or_else(
                     || path.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                self.status = format!("Loaded avatar {name}");
-                self.run(PatternCommand::SetAvatar(Some(std::sync::Arc::new(
+                self.status = import_status(&name, &imported);
+                tracing::info!("{}", self.status);
+                self.run(PatternCommand::FitAvatar(Some(std::sync::Arc::new(
                     oxy_pattern::Avatar {
                         name,
-                        positions: mesh.positions,
-                        triangles: mesh.triangles,
+                        positions: imported.mesh.positions,
+                        triangles: imported.mesh.triangles,
+                        landmarks: imported.landmarks,
                     },
                 ))));
             }
@@ -321,6 +338,11 @@ impl OxyApp {
                 self.status = format!("Import failed: {e}");
             }
         }
+    }
+
+    /// The avatar's parts and measurements, unless it is a prop.
+    pub(crate) fn body(&self) -> Option<&oxy_avatar::Body> {
+        self.model.as_ref()?.body.as_ref()
     }
 
     fn open_dialog(&mut self) {
@@ -739,7 +761,7 @@ impl OxyApp {
             }
             if ui.button("Use placeholder avatar").clicked() {
                 ui.close();
-                self.run(PatternCommand::SetAvatar(None));
+                self.run(PatternCommand::FitAvatar(None));
                 self.status = "Placeholder avatar restored".into();
             }
             ui.separator();

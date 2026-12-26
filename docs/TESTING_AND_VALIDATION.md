@@ -250,6 +250,41 @@ the centres and drapes it on the placeholder. After 3 s on Linux the widest
 seam gap was below 0.01 mm and the sides matched within 2.5 mm. The random
 undo test in `--test history` compares every linked pair after each edit.
 
+#### Fitting an imported body
+
+1. On the starter shirt drop a body exported from OxyCharacter onto the
+   window. The panels move around its trunk and the sleeves onto its arms. The
+   status bar gives its height and anything the import corrected.
+2. Undo once: the placeholder and the old placement return together. Redo.
+3. Select a sleeve in Simulate. *Left arm* or *Right arm* is lit. Click other
+   parts under **Hang from**, undo, then play.
+4. Clear the selection and compare the **Body** measurements with the source.
+5. Choose *File → Use placeholder avatar*. The garment moves back.
+6. Import a mesh that is not a body. The status bar says so and the pieces
+   stay.
+
+[Arranged and draped on an imported body](images/fit-body.png)
+
+Bodies are not kept in this repository. `OXY_BODY=body.glb cargo test -p
+oxy-doc --release --test body` fits and drapes the shirt on one you supply
+and is skipped without it. Linux results after 4 s, `oxy-cli drape` with and
+without `--no-fit`, on OxyCharacter exports 1.66 m tall. No run ended with
+cloth below the skin.
+
+| Body | Garment | Seam gap, not fitted | Seam gap, fitted |
+|---|---|---:|---:|
+| A-pose | T-shirt | 9.53 mm | 0.84 mm |
+| A-pose, no skeleton | T-shirt | 3.13 mm | 1.09 mm |
+| A-pose, heavier | T-shirt | 103.65 mm | 1.22 mm |
+| T-pose | T-shirt | 0.47 mm | 0.62 mm |
+| A-pose | Tank top | 0.96 mm | 1.05 mm |
+| T-pose | Tank top | 0.23 mm | 0.28 mm |
+
+A run repeats exactly, but the unfitted results are very sensitive: the first
+two bodies differ only by rounding. The placeholder result is unchanged at
+0.18 mm. The front neckline still has a few edges stretched by more than
+100% where the seams meet.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

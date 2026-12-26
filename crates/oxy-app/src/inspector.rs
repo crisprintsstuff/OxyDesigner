@@ -699,21 +699,22 @@ impl OxyApp {
                 {
                     a.wrap = !a.wrap;
                 }
-                for (label, side) in [("Left arm", 1.0), ("Right arm", -1.0)] {
-                    let preset = oxy_doc::sample::placeholder_arm(side, 0.12);
-                    let on = a.orientation == preset.orientation
-                        && (a.tilt - preset.tilt).abs() < 1e-6
-                        && (a.axis - preset.axis).length() < 1e-6;
-                    if theme::chip(ui, label, on, true)
-                        .on_hover_text(
-                            "Wrap around the placeholder figure's arm (A-pose, 40°): for sleeves",
-                        )
-                        .clicked()
-                    {
-                        a = preset;
-                    }
-                }
             });
+            if let Some(body) = self.body() {
+                theme::caption(ui, "Hang from");
+                ui.horizontal_wrapped(|ui| {
+                    for part in oxy_avatar::BodyPart::ALL {
+                        let pattern = self.doc.pattern();
+                        let on = oxy_doc::fitting::hangs_from(pattern, id, body, part);
+                        if theme::chip(ui, part.label(), on, true)
+                            .on_hover_text("Wrap the piece around this part, from its top down")
+                            .clicked()
+                        {
+                            a = oxy_doc::fitting::place_on(pattern, id, body, part);
+                        }
+                    }
+                });
+            }
             let mut ended = false;
             egui::Grid::new("arrange-props")
                 .num_columns(2)
@@ -772,6 +773,23 @@ impl OxyApp {
             ui.separator();
         } else {
             theme::caption(ui, "Select one piece to arrange it around the avatar.");
+            ui.separator();
+        }
+
+        if let Some(m) = self.body().map(oxy_avatar::Body::measurements) {
+            theme::heading(ui, "Body");
+            let cm = |v: f32| format!("{:.0} cm", v * 100.0);
+            theme::caption(
+                ui,
+                format!(
+                    "Height {} · chest {} · waist {}\nhips {} · arm {}",
+                    cm(m.height),
+                    cm(m.chest),
+                    cm(m.waist),
+                    cm(m.hips),
+                    cm(m.arm)
+                ),
+            );
             ui.separator();
         }
 

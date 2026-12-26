@@ -11,6 +11,7 @@
 mod command;
 mod document;
 pub mod drape;
+pub mod fitting;
 mod fold;
 mod history;
 pub mod project;

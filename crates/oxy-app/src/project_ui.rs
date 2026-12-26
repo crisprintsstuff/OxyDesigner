@@ -39,7 +39,7 @@ pub struct ProjectUi {
     pub pending: Option<PendingAction>,
     /// A recovery file from a previous session, offered at startup.
     pub recovery_offer: Option<PathBuf>,
-    allow_close: bool,
+    pub(crate) allow_close: bool,
     last_autosave: Instant,
     last_title: String,
 }

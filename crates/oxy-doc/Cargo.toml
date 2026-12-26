@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 oxy-math.workspace = true
+oxy-avatar.workspace = true
 oxy-pattern.workspace = true
 oxy-material.workspace = true
 oxy-sim.workspace = true

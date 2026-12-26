@@ -8,6 +8,17 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- Garments fit imported bodies. Importing an avatar finds its joints, from
+  its skeleton or its shape, and moves the pieces onto it in one undo step.
+  Pins on moved pieces are cleared. *Hang from* in Simulate places a piece on
+  the torso, waist, or either arm, forearm, leg or shin.
+- Simulate shows the body's height, chest, waist, hips and arm length.
+- Avatar import stands up Z-up bodies, turns them to face forwards, converts
+  centimetres and decimetres, moves them onto the origin and says what it
+  changed. Skinned glTF bodies import in the pose the file shows.
+- `oxy-cli drape` moves the garment onto `--avatar` (`--no-fit` leaves it) and
+  reports cloth below the skin.
+- Project format 1.8 saves the avatar's landmarks.
 - Linked mirrors: *Add linked mirror* copies the selected pieces to the other
   side of the body with their seams. Shape, line, dart, notch and sewing edits
   on either side then change both in one undo step. *Unlink mirror* makes them
@@ -61,6 +72,7 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   icons. The README opens with the matching banner.
 
 ### Fixed
+- `--screenshot` runs quit even when the project has unsaved changes.
 - The offscreen rendering tests run one at a time. Starting several software
   Vulkan drivers at once is the likely cause of a rare CI crash.
 

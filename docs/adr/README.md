@@ -16,5 +16,6 @@ Consequences. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 | [0009](0009-fitting-scene.md) | Authored fitting data | Proposed |
 | [0010](0010-fitting-snapshot.md) | Optional fitting snapshots | Proposed |
 | [0011](0011-linked-mirrors.md) | Linked mirrors | Proposed |
+| [0012](0012-body-landmarks.md) | Body landmarks and fitting | Proposed |
 
 New ADRs: copy `template.md`, take the next number, and open a PR.

@@ -87,6 +87,10 @@ picking. Scene persistence can start once selection references are defined.
 - [ ] **Body setup (P2.7, P3.3, P7.5).** Check units, facing and floor.
   Add measurements and editable landmarks with saved torso and limb anchors.
   Verify placement on an original body, an OxyCharacter GLB and another OBJ.
+  Done: import corrections, measurements, landmarks and part anchors
+  ([ADR-0012](adr/0012-body-landmarks.md)), checked on the placeholder and
+  OxyCharacter bodies as GLB and OBJ. Open: editing landmarks, an original
+  body and an OBJ from an unrelated source.
 - [ ] **Alpha (P3.6).** Record M3 timings from a new tester, test recovery
   and document the blank-project workflow.
 
@@ -234,6 +238,7 @@ Conventions for every WP:
 - [x] `.oxy` container (FILE_FORMATS §1): manifest, pattern.json
 - [x] Embedded avatar surface, settings and pins in pattern.json
 - [x] Optional fitting snapshots, format 1.5 ([ADR-0010](adr/0010-fitting-snapshot.md))
+- [x] Avatar landmarks, format 1.8 ([ADR-0012](adr/0012-body-landmarks.md))
 - [ ] Texture assets in Phase 6
 - [x] Versioning + migration scaffold, golden files
 - [x] Autosave + recovery
@@ -348,7 +353,7 @@ Conventions for every WP:
 - [x] Plane & cylinder wrap placement (SIMULATION §7) as
       `oxy_pattern::Arrangement` on each piece (format 1.1), tilted axes for
       limbs (format 1.2)
-- [ ] Anchor data type in `oxy-avatar`
+- [x] Anchor data type in `oxy-avatar`
 - **AC:** two panels wrapped around a cylinder at clearance 3 cm without intersection.
 
 ### P2.8 Headless tooling (3 ew) — deps: P2.2
@@ -388,8 +393,8 @@ Conventions for every WP:
 
 ### P3.3 Avatar (4 ew)
 - [x] Static mesh import via `oxy-io` (P0.4)
-- [ ] `oxy-avatar`: collision settings, anchor
-      authoring tool, anchor sets per body part
+- [x] `oxy-avatar`: anchors per body part and measurements
+- [ ] `oxy-avatar`: collision settings, landmark editing
 - [ ] Project-original base avatars (female, male, neutral) with
       provenance; default anchors
 - **AC:** user places all T-shirt pieces with the anchor tool in < 1 minute.
