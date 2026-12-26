@@ -8,6 +8,7 @@ use oxy_pattern::{Arrangement, PieceFlags, PieceId, SeamId};
 
 use crate::app::{OxyApp, Workspace};
 use crate::canvas_tools::{SEAM_COLORS, SewMode, ToolKind, fmt_mm};
+use crate::garment::Tool3d;
 use crate::theme::{self, ACCENT, TEXT, TEXT_DIM, WARN};
 
 impl OxyApp {
@@ -656,6 +657,9 @@ impl OxyApp {
     // ------------------------------------------------------------------ simulate
 
     fn simulate_properties(&mut self, ui: &mut egui::Ui) {
+        if self.garment.tool == Tool3d::Joints {
+            self.body_properties(ui);
+        }
         if let Some(id) = self.single_piece()
             && let Some(piece) = self.doc.pattern().piece(id)
         {
@@ -776,21 +780,8 @@ impl OxyApp {
             ui.separator();
         }
 
-        if let Some(m) = self.body().map(oxy_avatar::Body::measurements) {
-            theme::heading(ui, "Body");
-            let cm = |v: f32| format!("{:.0} cm", v * 100.0);
-            theme::caption(
-                ui,
-                format!(
-                    "Height {} · chest {} · waist {}\nhips {} · arm {}",
-                    cm(m.height),
-                    cm(m.chest),
-                    cm(m.waist),
-                    cm(m.hips),
-                    cm(m.arm)
-                ),
-            );
-            ui.separator();
+        if self.garment.tool != Tool3d::Joints {
+            self.body_properties(ui);
         }
 
         theme::heading(ui, "Simulation");

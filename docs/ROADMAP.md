@@ -45,8 +45,8 @@ the M2 cuff workflow. Phase 3 now includes [partial sewing](TESTING_AND_VALIDATI
 cover creases, turned-up cuffs and hems, and darts cut from an edge.
 [Linked mirrors](TESTING_AND_VALIDATION.md#linked-mirrors) keep both sides of a
 garment in step. [Imported bodies](TESTING_AND_VALIDATION.md#fitting-an-imported-body)
-are measured and the garment moves onto them. Editable landmarks are still
-open. Notch matching and explicit ease controls are next for
+are measured and the garment moves onto them. Their joints can be
+[adjusted by hand](TESTING_AND_VALIDATION.md#adjusting-joints). Notch matching and explicit ease controls are next for
 sewing, cutting and joining pieces for drafting.
 
 ## Delivery sequence
@@ -140,7 +140,7 @@ our own assets. Status reflects OxyDesigner v0.0.1.
 |---|---|---|
 | [CLO · sewing in 3D](https://support.clo3d.com/hc/en-us/articles/360007863993-3D-Sewing) | Partial | M3 create, inspect and edit on the body. Testers still need to time the full shirt workflow |
 | [Marvelous Designer · partial sewing](https://support.marvelousdesigner.com/hc/en-us/articles/47358239854361-Free-Sewing-2D) | Partial | M3 direct curved ranges and an unsewn opening tested. Notch matching and explicit ease remain open |
-| [Marvelous Designer · arrangement](https://support.marvelousdesigner.com/hc/en-us/sections/51986702397337-Arrangement) | Partial | M3 both sleeves move onto an imported body's arms. Editable landmarks and timings remain open |
+| [Marvelous Designer · arrangement](https://support.marvelousdesigner.com/hc/en-us/sections/51986702397337-Arrangement) | Partial | M3 both sleeves move onto an imported body's arms. joints can be adjusted by hand. Timings remain open |
 | [CLO · fit analysis](https://support.clo3d.com/hc/en-us/articles/360052622933-CLO-Garment-Fit-Maps-Guide) | Missing | M4 compare the displayed result with the measured swatch |
 | [CLO · grading](https://support.clo3d.com/hc/en-us/sections/115003621087-Grading) | Missing | M6 verify the size table against five exported outlines |
 | [Marvelous Designer · retopology](https://support.marvelousdesigner.com/hc/en-us/sections/51986971947033-Retopology) | Missing | M6 compare silhouette and UV landmarks before and after mesh reduction |

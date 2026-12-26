@@ -285,6 +285,29 @@ two bodies differ only by rounding. The placeholder result is unchanged at
 0.18 mm. The front neckline still has a few edges stretched by more than
 100% where the seams meet.
 
+#### Adjusting joints
+
+1. Import a body, drape the starter shirt and pause. Pick *Joints* and drag a
+   knee. The drape and the view stay as they are.
+2. Drag an elbow. Both elbows move and only the sleeves return to their
+   arrangement on the new line. The status bar says how many pieces followed.
+   Undo and redo once each.
+3. Turn *Both sides* off and drag again: one side moves. Press Escape before
+   release: nothing changes and there is no undo entry.
+4. Drag a hip below the knee. The lines turn yellow with a reason, and release
+   puts it back.
+5. Select a joint, type a value and press Enter. Save, reopen and check it.
+   With a drape the save says *with fitting*.
+6. Choose *Find from shape*, then undo.
+7. Import a mesh that is not a body, choose *Place joints* and hang a piece
+   from a part. On the placeholder *Joints* is disabled.
+
+[Joints on a draped body](images/joints.png)
+
+`cargo test -p oxy-avatar` measures the placeholder with random joints that
+pass the check, and `cargo test -p oxy-doc --lib fitting` checks which pieces
+follow, their pins and undo.
+
 #### Paused placement
 
 1. Select both starter sleeves in Simulate. Drag the green Move handle.

@@ -192,7 +192,8 @@ Use OBJ or glTF to bring in an avatar from another app, including
 [OxyCharacter](https://github.com/crisprintsstuff/OxyCharacter). OxyDesigner
 finds the body's joints, corrects its size and facing if needed, and moves
 your garment onto it. Undo restores the previous body and placement. Works
-best with a standing A- or T-pose. See the
+best with a standing A- or T-pose. If a joint is off, pick *Joints* in
+Simulate and drag it into the middle of the limb. See the
 [format guide](docs/FILE_FORMATS.md) for project, import, and export details.
 
 ![Starter shirt arranged and draped on an imported body](docs/images/fit-body.png)

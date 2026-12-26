@@ -17,6 +17,7 @@ mod canvas_tools;
 mod drafting;
 mod garment;
 mod inspector;
+mod joints;
 mod mesh_preview;
 mod project_ui;
 mod sewing;

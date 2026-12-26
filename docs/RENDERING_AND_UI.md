@@ -79,6 +79,12 @@ All views use document selection. Display highlights leave fabric data,
 export colours, undo and the drape unchanged. A plain miss clears selection,
 while an additive miss preserves it.
 
+**Joints** (Simulate, paused, imported avatars) drags a joint on the plane
+through it that faces the camera, so its depth changes only when the view
+does. Where joints overlap the selected one wins, then the nearest. Release
+commits one `SetLandmarks`; Escape, losing focus or an impossible position
+leaves the document alone.
+
 **Inspection controls**
 
 Split and single-pane modes retain both cameras. The hidden canvas still

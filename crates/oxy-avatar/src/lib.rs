@@ -10,8 +10,10 @@
 
 mod body;
 pub mod import;
+mod joints;
 mod landmarks;
 mod section;
 
 pub use body::{Anchor, Body, BodyPart, Measurements};
+pub use joints::Joint;
 pub use landmarks::Landmarks;
