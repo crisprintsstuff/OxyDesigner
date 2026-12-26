@@ -23,8 +23,10 @@ shell was egui's default dark theme with a floating toolbar.
   right; a contextual tool-options bar; a left tool rail; the views; an
   inspector with a browser card above a properties card; a status bar.
 - Icons are original geometry drawn in code, including garment-specific
-  marks (sew, grab, pin, pattern piece, fabric swatch) and a coat-hanger
-  brand mark. Roboto (Apache-2.0) is bundled under `assets/fonts/`.
+  marks (sew, grab, pin, pattern piece, fabric swatch) and a brand mark. The
+  mark was a coat hanger until 2026-12-26, when the maintainer supplied a
+  split teal ring; the accent colour did not change. Roboto (Apache-2.0) is
+  bundled under `assets/fonts/`.
 - The views keep the 3D viewport and the 2D pattern canvas side by side
   (OxyCharacter has a single viewport), with OxyCharacter's viewport colour
   and edge vignette.
