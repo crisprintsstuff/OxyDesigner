@@ -127,6 +127,12 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<(Option<PathBuf>
     Ok((path, script))
 }
 
+/// The app icon, drawn by `tools/release/make_icon.py`.
+fn window_icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../tools/release/oxydesigner.png"))
+        .expect("the bundled icon is a valid PNG")
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -147,6 +153,7 @@ fn main() -> anyhow::Result<()> {
         renderer: eframe::Renderer::Wgpu,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("OxyDesigner")
+            .with_icon(window_icon())
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([800.0, 500.0])
             .with_drag_and_drop(true),

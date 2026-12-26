@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Draw tools/release/oxydesigner.png.
 
-Original mark for the AppImage, the macOS bundle and the Windows installer:
-a slate rounded square with the editor's terracotta accent and a white coat
-hanger (the same glyph as `theme::brand_mark`). No third-party artwork. The
-colours are the Oxy family tokens shared with OxyCharacter (ADR-0007).
+The OxyDesigner mark for the editor window, the AppImage, the macOS bundle and
+the Windows installer: a teal double ring split along a diagonal, on a dark
+rounded square. It redraws the mark of `docs/images/banner.jpg`. Keep the
+proportions and colour stops in step with `theme::brand_mark`.
 """
 
 import math
@@ -14,9 +14,32 @@ from pathlib import Path
 
 W = H = 256
 SS = 4  # supersamples per axis
-SLATE = (25, 30, 39)
-ACCENT = (224, 122, 79)
-WHITE = (255, 255, 255)
+TILE = (17, 23, 31)
+
+# Proportions of the outer radius: ring boundaries and half the split's width.
+R = 88.0
+MIDDLE = 0.752
+INNER = 0.527
+GAP = 0.079
+RIM = 0.02
+# Colours every 15 degrees, counter-clockwise from +x. The entries at 45 and
+# 225 degrees lie in the split and repeat a neighbour.
+OUTER_STOPS = [
+    (44, 152, 154), (66, 195, 192), (76, 216, 206), (76, 216, 206),
+    (50, 156, 169), (75, 183, 188), (112, 210, 212), (168, 238, 234),
+    (200, 254, 248), (158, 233, 232), (132, 222, 223), (104, 206, 208),
+    (73, 176, 181), (41, 143, 156), (35, 130, 139), (35, 130, 139),
+    (50, 136, 146), (38, 112, 126), (34, 122, 130), (41, 161, 162),
+    (54, 210, 195), (43, 178, 173), (29, 117, 127), (36, 124, 133),
+]
+INNER_STOPS = [
+    (56, 146, 155), (42, 131, 140), (44, 130, 140), (44, 130, 140),
+    (42, 182, 173), (32, 147, 152), (32, 120, 132), (24, 105, 121),
+    (24, 102, 112), (24, 106, 119), (28, 111, 122), (28, 118, 131),
+    (42, 149, 157), (58, 184, 180), (77, 221, 209), (77, 221, 209),
+    (38, 118, 128), (50, 134, 144), (70, 164, 172), (98, 198, 196),
+    (122, 217, 217), (144, 227, 224), (106, 205, 205), (84, 179, 181),
+]
 
 
 def in_round_rect(x, y, inset, radius):
@@ -28,44 +51,33 @@ def in_round_rect(x, y, inset, radius):
     return (x - cx) ** 2 + (y - cy) ** 2 <= radius**2
 
 
-def seg_dist(px, py, ax, ay, bx, by):
-    dx, dy = bx - ax, by - ay
-    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
-    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+def ring_color(stops, x, y):
+    """Colour at the direction (x, y), with y pointing up."""
+    t = math.degrees(math.atan2(y, x)) / 15.0
+    # The split jumps from one stop to the next instead of blending.
+    i = math.floor(t)
+    f = t - i
+    if i % 12 == 3:
+        f = 1.0 if (x - y) * (1.0 if i % 24 == 3 else -1.0) < 0 else 0.0
+    a, b = stops[i % 24], stops[(i + 1) % 24]
+    return tuple(p + (q - p) * f for p, q in zip(a, b))
 
 
-C = W / 2
-STROKE = 9.0
-# Hanger: hook arc, neck, and a triangle (shoulders and bar), in pixels.
-HOOK = (C, 82.0, 16.0)  # centre x, y, radius
-NECK = ((C, 98.0), (C, 116.0))
-TRI = [(C, 116.0), (C + 74.0, 168.0), (C - 74.0, 168.0)]
-
-
-def on_hanger(x, y):
-    hx, hy, r = HOOK
-    d = math.hypot(x - hx, y - hy)
-    ang = math.atan2(y - hy, x - hx)
-    # Open at the lower left, like a real hook.
-    if abs(d - r) <= STROKE / 2 and not (math.pi * 0.5 < ang < math.pi * 0.95):
-        return True
-    if seg_dist(x, y, *NECK[0], *NECK[1]) <= STROKE / 2:
-        return True
-    for i in range(3):
-        a, b = TRI[i], TRI[(i + 1) % 3]
-        if seg_dist(x, y, *a, *b) <= STROKE / 2:
-            return True
-    return False
+def mark(x, y):
+    """Colour of the mark at (x, y) in outer radii from its centre, or None."""
+    r = math.hypot(x, y)
+    if not INNER <= r <= 1.0 or abs(x - y) / math.sqrt(2.0) < GAP:
+        return None
+    color = ring_color(OUTER_STOPS if r > MIDDLE else INNER_STOPS, x, y)
+    # Light catches the outer rim and the step between the rings.
+    lift = 0.25 if r > 1.0 - RIM else 0.55 if abs(r - MIDDLE) < RIM / 2 else 0.0
+    return tuple(c + (255 - c) * lift for c in color)
 
 
 def sample(x, y):
     if not in_round_rect(x, y, 12, 52):
         return None
-    if on_hanger(x, y):
-        return WHITE
-    if in_round_rect(x, y, 40, 30):
-        return ACCENT
-    return SLATE
+    return mark((x - W / 2) / R, (H / 2 - y) / R) or TILE
 
 
 def pixel(px, py):

@@ -56,6 +56,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   with interactive 3D editing and tracking apparel and digital garment
   workflows separately.
 
+### Changed
+- New logo: a split teal ring in the menu bar, the window icon and the package
+  icons. The README opens with the matching banner.
+
 ### Fixed
 - The offscreen rendering tests run one at a time. Starting several software
   Vulkan drivers at once is the likely cause of a rare CI crash.

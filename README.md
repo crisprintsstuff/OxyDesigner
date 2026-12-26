@@ -1,3 +1,5 @@
+![OxyDesigner: open-source garment design and cloth simulation](docs/images/banner.jpg)
+
 # OxyDesigner
 
 An open-source garment design and cloth simulation app in Rust. Draft 2D

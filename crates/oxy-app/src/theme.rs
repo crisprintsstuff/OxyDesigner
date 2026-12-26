@@ -255,34 +255,99 @@ pub fn caption(ui: &mut Ui, text: impl Into<String>) {
     ui.label(egui::RichText::new(text).size(11.5).color(TEXT_DIM));
 }
 
-/// Terracotta rounded-square mark with an original coat-hanger glyph.
+/// Colours of the brand mark's outer ring every 15°, counter-clockwise from
+/// +x. The stops at 45° and 225° lie in the split. Keep both tables in step
+/// with `tools/release/make_icon.py`, which draws the app icon.
+const MARK_OUTER: [[u8; 3]; 24] = [
+    [44, 152, 154],
+    [66, 195, 192],
+    [76, 216, 206],
+    [76, 216, 206],
+    [50, 156, 169],
+    [75, 183, 188],
+    [112, 210, 212],
+    [168, 238, 234],
+    [200, 254, 248],
+    [158, 233, 232],
+    [132, 222, 223],
+    [104, 206, 208],
+    [73, 176, 181],
+    [41, 143, 156],
+    [35, 130, 139],
+    [35, 130, 139],
+    [50, 136, 146],
+    [38, 112, 126],
+    [34, 122, 130],
+    [41, 161, 162],
+    [54, 210, 195],
+    [43, 178, 173],
+    [29, 117, 127],
+    [36, 124, 133],
+];
+/// The same for the inner ring.
+const MARK_INNER: [[u8; 3]; 24] = [
+    [56, 146, 155],
+    [42, 131, 140],
+    [44, 130, 140],
+    [44, 130, 140],
+    [42, 182, 173],
+    [32, 147, 152],
+    [32, 120, 132],
+    [24, 105, 121],
+    [24, 102, 112],
+    [24, 106, 119],
+    [28, 111, 122],
+    [28, 118, 131],
+    [42, 149, 157],
+    [58, 184, 180],
+    [77, 221, 209],
+    [77, 221, 209],
+    [38, 118, 128],
+    [50, 134, 144],
+    [70, 164, 172],
+    [98, 198, 196],
+    [122, 217, 217],
+    [144, 227, 224],
+    [106, 205, 205],
+    [84, 179, 181],
+];
+
+/// Blend the brand mark's colour stops at `angle` radians from +x, y up.
+fn mark_color(stops: &[[u8; 3]; 24], angle: f32) -> Color32 {
+    let t = angle.to_degrees().rem_euclid(360.0) / 15.0;
+    let i = t as usize % 24;
+    let (a, b) = (stops[i], stops[(i + 1) % 24]);
+    let mix = |k: usize| egui::lerp(f32::from(a[k])..=f32::from(b[k]), t.fract()).round() as u8;
+    Color32::from_rgb(mix(0), mix(1), mix(2))
+}
+
+/// The OxyDesigner mark: a teal double ring split along a diagonal.
 pub fn brand_mark(painter: &egui::Painter, rect: Rect) {
-    painter.rect_filled(rect, CornerRadius::same(5), ACCENT);
-    let c = rect.center();
-    let s = rect.width().min(rect.height());
-    let stroke = Stroke::new((s * 0.08).max(1.2), Color32::WHITE);
-    // Hook.
-    arc(
-        painter,
-        c + Vec2::new(0.0, -s * 0.24),
-        s * 0.08,
-        3.4,
-        7.6,
-        stroke,
-    );
-    painter.line_segment(
-        [c + Vec2::new(0.0, -s * 0.16), c + Vec2::new(0.0, -s * 0.06)],
-        stroke,
-    );
-    // Shoulders and bar.
-    painter.add(egui::Shape::closed_line(
-        vec![
-            c + Vec2::new(0.0, -s * 0.06),
-            c + Vec2::new(s * 0.32, s * 0.2),
-            c + Vec2::new(-s * 0.32, s * 0.2),
-        ],
-        stroke,
-    ));
+    const STEPS: usize = 24;
+    /// Ring boundaries and half the split's width, in outer radii.
+    const MIDDLE: f32 = 0.752;
+    const INNER: f32 = 0.527;
+    const HALF_GAP: f32 = 0.079;
+    let center = rect.center();
+    let radius = rect.width().min(rect.height()) / 2.0;
+    for (stops, from, to) in [(&MARK_OUTER, MIDDLE, 1.0f32), (&MARK_INNER, INNER, MIDDLE)] {
+        let mid = (from + to) / 2.0;
+        // Keep the split visible at menu bar size.
+        let gap = (HALF_GAP.max(1.5 / radius) / mid).min(0.5).asin();
+        for start in [45f32.to_radians(), 225f32.to_radians()] {
+            let (a, b) = (start + gap, start + std::f32::consts::PI - gap);
+            let path = (0..=STEPS)
+                .map(|i| {
+                    let t = egui::lerp(a..=b, i as f32 / STEPS as f32);
+                    center + Vec2::new(t.cos(), -t.sin()) * (radius * mid)
+                })
+                .collect();
+            let stroke = egui::epaint::PathStroke::new_uv(radius * (to - from), move |_, p| {
+                mark_color(stops, (center.y - p.y).atan2(p.x - center.x))
+            });
+            painter.add(egui::epaint::PathShape::line(path, stroke));
+        }
+    }
 }
 
 /// Original geometric icons. Drawn to fit `rect`; no third-party artwork.
@@ -906,5 +971,33 @@ mod tests {
             view_badge(ui.painter(), Pos2::ZERO, "3D");
         });
         output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn brand_mark_matches_the_app_icon() {
+        let icon = eframe::icon_data::from_png_bytes(include_bytes!(
+            "../../../tools/release/oxydesigner.png"
+        ))
+        .unwrap();
+        for (stops, r) in [(&MARK_OUTER, 0.88f32), (&MARK_INNER, 0.64)] {
+            // Away from the split, at the radii `make_icon.py` draws.
+            for deg in (0..360)
+                .step_by(10)
+                .filter(|d| (d % 180 - 45i32).abs() > 14)
+            {
+                let a = (deg as f32).to_radians();
+                let at = |v: f32| (128.0 + 88.0 * r * v) as usize;
+                let i = 4 * (at(-a.sin()) * icon.width as usize + at(a.cos()));
+                let want = mark_color(stops, a);
+                for k in 0..3 {
+                    let d = icon.rgba[i + k].abs_diff(want[k]);
+                    assert!(
+                        d <= 12,
+                        "{deg}° at {r}: {:?} {want:?}",
+                        &icon.rgba[i..i + 3]
+                    );
+                }
+            }
+        }
     }
 }
