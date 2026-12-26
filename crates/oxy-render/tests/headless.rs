@@ -5,11 +5,22 @@
 //! machines without GPU drivers can still run `cargo test`. Set
 //! `OXY_REQUIRE_GPU=1` to make a missing adapter a failure (used in CI).
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use oxy_math::{DVec2, Vec3};
 use oxy_mesh::primitives;
 use oxy_render::{Camera2d, Canvas2d, OrbitCamera, Shape2d, ViewTarget, Viewport3d, wgpu};
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+/// Tests take turns. Each one starts and stops a Vulkan driver, and doing
+/// that on several threads at once has crashed Mesa's software driver in CI.
+/// The editor only ever uses one device.
+static TURN: Mutex<()> = Mutex::new(());
+
+/// A device, held until the returned guard is dropped (bind it first, so it
+/// goes last).
+fn device() -> Option<(MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
+    // A failed test must not fail the ones after it.
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -28,10 +39,10 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
         }
     };
     eprintln!("adapter: {:?}", adapter.get_info().name);
-    Some(
+    let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("request device"),
-    )
+            .expect("request device");
+    Some((turn, device, queue))
 }
 
 fn pixel(px: &[[u8; 4]], w: u32, x: u32, y: u32) -> [u8; 4] {
@@ -44,7 +55,7 @@ fn differs(a: [u8; 4], b: [u8; 4]) -> bool {
 
 #[test]
 fn viewport_renders_mesh_in_centre_and_background_in_corner() {
-    let Some((device, queue)) = device() else {
+    let Some((_turn, device, queue)) = device() else {
         return;
     };
     let (w, h) = (128, 96);
@@ -76,7 +87,7 @@ fn viewport_renders_mesh_in_centre_and_background_in_corner() {
 
 #[test]
 fn canvas_renders_filled_shape() {
-    let Some((device, queue)) = device() else {
+    let Some((_turn, device, queue)) = device() else {
         return;
     };
     let (w, h) = (100, 100);
@@ -112,7 +123,7 @@ fn canvas_renders_filled_shape() {
 
 #[test]
 fn resize_reports_change() {
-    let Some((device, _queue)) = device() else {
+    let Some((_turn, device, _queue)) = device() else {
         return;
     };
     let mut target = ViewTarget::new(&device, 10, 10);
@@ -124,7 +135,7 @@ fn resize_reports_change() {
 
 #[test]
 fn updated_vertices_move_the_mesh() {
-    let Some((device, queue)) = device() else {
+    let Some((_turn, device, queue)) = device() else {
         return;
     };
     let (w, h) = (96, 72);
@@ -154,7 +165,7 @@ fn updated_vertices_move_the_mesh() {
 
 #[test]
 fn cloth_inspection_and_translucent_body() {
-    let Some((device, queue)) = device() else {
+    let Some((_turn, device, queue)) = device() else {
         return;
     };
     let target = ViewTarget::new(&device, 128, 128);
