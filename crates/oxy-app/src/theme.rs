@@ -366,6 +366,8 @@ pub enum Icon {
     Line,
     /// A wedge cut into an edge.
     Dart,
+    /// A mark on an edge, pointing into the cloth.
+    Notch,
     Grab,
     Pin,
     Play,
@@ -385,7 +387,7 @@ pub enum Icon {
 
 #[cfg(test)]
 impl Icon {
-    pub const ALL: [Icon; 21] = [
+    pub const ALL: [Icon; 22] = [
         Icon::Select,
         Icon::Polygon,
         Icon::Rectangle,
@@ -395,6 +397,7 @@ impl Icon {
         Icon::Sew,
         Icon::Line,
         Icon::Dart,
+        Icon::Notch,
         Icon::Grab,
         Icon::Pin,
         Icon::Play,
@@ -493,6 +496,13 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
             line(p(-0.14, 0.28), p(0.0, -0.32));
             line(p(0.0, -0.32), p(0.14, 0.28));
             line(p(0.14, 0.28), p(0.36, 0.28));
+        }
+        Icon::Notch => {
+            line(p(-0.36, 0.2), p(-0.12, 0.2));
+            line(p(0.12, 0.2), p(0.36, 0.2));
+            line(p(-0.12, 0.2), p(0.0, 0.0));
+            line(p(0.0, 0.0), p(0.12, 0.2));
+            line(p(-0.36, -0.24), p(0.36, -0.24));
         }
         Icon::Grab => {
             let d = 0.32;

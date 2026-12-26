@@ -106,7 +106,19 @@ fn split_edge_keeps_shape_and_remaps_notches_and_seams() {
     assert_eq!(p.piece_edges(a).len(), 5);
     assert_relative_eq!(p.piece_area(a), area_before, epsilon = 1e-12);
     assert_relative_eq!(p.vertex_world(vtx).unwrap().x, 0.5, epsilon = 1e-9);
-    assert!(lint(&p).is_empty(), "{:?}", lint(&p));
+    // Its only complaint: the notches have no partners.
+    let issues = lint(&p);
+    assert!(
+        matches!(
+            issues[..],
+            [Issue::NotchMismatch {
+                side_a: 2,
+                side_b: 0,
+                ..
+            }]
+        ),
+        "{issues:?}"
+    );
 
     // Notches moved onto the two halves at their same absolute position.
     let edges = p.piece_edges(a);

@@ -46,7 +46,7 @@ impl ToolState {
 }
 
 // Samples are sorted by material coordinate, including on reversed sides.
-fn point(path: &[(f64, Pos2)], u: f64) -> Option<Pos2> {
+pub(crate) fn point(path: &[(f64, Pos2)], u: f64) -> Option<Pos2> {
     let pair = path.windows(2).find(|w| w[0].0 <= u && u <= w[1].0)?;
     let [(a, p), (b, q)] = [pair[0], pair[1]];
     Some(p.lerp(q, ((u - a) / (b - a)) as f32))
@@ -267,6 +267,7 @@ mod tests {
                 side_a: vec![SeamSegment::whole(EdgeId(2))],
                 side_b: vec![seg],
                 reversed: true,
+                ease: 0.,
             },
         };
         drag.update(0.);

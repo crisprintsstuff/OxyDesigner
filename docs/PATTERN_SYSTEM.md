@@ -57,7 +57,8 @@ pub struct Seam {
     pub side_a: Vec<SeamSegment>,       // N segments
     pub side_b: Vec<SeamSegment>,       // M segments
     pub reversed: bool,
-    pub props: SeamProps,               // fold angle, stiffness, gather ratio, stitch style
+    pub ease: f64,                      // metres side_b is meant to be longer
+    pub props: SeamProps,               // planned: fold angle, stiffness, stitch style
 }
 
 pub struct SeamSegment { pub edge: EdgeId, pub t0: f64, pub t1: f64 } // sub-range of an edge
@@ -73,6 +74,9 @@ Notes:
   metres; f64 avoids drift through many edits). Converted to `f32` for the solver.
 - Edges are shared between the outline and seams by ID. Seams reference
   **parametric** ranges, so they survive point edits and re-meshing.
+- Notches pair up in sewing order when both sides of a seam have equally many
+  ([ADR-0013](adr/0013-notch-matching.md)). They stay at least 1 mm apart, and
+  one closer than that to a corner moves onto it.
 - `SetSeamRange` addresses a seam ID, stored side and segment index.
   Both ends are fractions of arc length from vertex A. Descending ranges
   are valid. The edge must still match and the two fractions must be
@@ -105,7 +109,8 @@ Notes:
 | `CutPiece(line)`, `MergePieces(seam)` | Topology changes |
 | `MirrorPieces`, `UnlinkPieces` | Create linked mirrors with their seams; make them independent (unfolding along an edge is planned) |
 | `AddSeam`, `SetSeamRange`, `ReverseSeam`, `DeleteSeam` | Sewing |
-| `SetGrain`, `SetSeamAllowance`, `AddNotch` | Annotations |
+| `SetGrain`, `SetSeamAllowance` | Annotations |
+| `AddNotches`, `MoveNotch`, `DeleteNotch`, `SetSeamEase` | Which points of a seam meet and how unequal its sides may be |
 | `OffsetEdge`, `SlashAndSpread` | Drafting operations |
 
 All commands implement:
@@ -225,7 +230,8 @@ create a new piece from the flattened boundary.
 The pattern linter runs continuously and shows warnings:
 - self-intersecting outline, zero-length edges
 - creases that leave their piece or run along its edge
-- seam sides differing in length by more than a tolerance (unless gathering is set)
+- seam sides whose difference in length is not the seam's ease
+- seam sides with different numbers of notches
 - seams across the same piece edge overlapping
 - pieces without fabric, or with grainline missing
 - particle distance too small for piece size (memory warning)

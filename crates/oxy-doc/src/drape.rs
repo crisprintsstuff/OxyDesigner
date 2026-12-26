@@ -12,7 +12,7 @@ use oxy_collision::TriangleBvh;
 use oxy_material::Fabric;
 use oxy_math::{Aabb2, DVec2, DVec3, Vec2, Vec3};
 use oxy_pattern::mesh::{PieceMesh, mesh_piece};
-use oxy_pattern::{EdgeId, Pattern, PieceId, SeamSegment};
+use oxy_pattern::{EdgeId, Pattern, PieceId, SeamSegment, SideNotch};
 use oxy_sim::{ClothWorld, MaterialParams, PatchDesc, SidePoint, SimSettings, pair_sides};
 
 /// One simulated piece.
@@ -411,11 +411,12 @@ fn assemble(
 
     let mut skipped_seams = 0;
     for (_, seam) in pattern.seams() {
-        match (
-            side_points(&seam.side_a, &edge_points),
-            side_points(&seam.side_b, &edge_points),
-        ) {
-            (Some(a), Some(b)) => world.add_seam_links(&pair_sides(&a, &b, seam.reversed)),
+        let side = |s: &[SeamSegment]| side_points(s, &pattern.side_notches(s), &edge_points);
+        match (side(&seam.side_a), side(&seam.side_b)) {
+            (Some((a, on_a)), Some((mut b, on_b))) => {
+                match_notches(&on_a, &mut b, &on_b, seam.reversed);
+                world.add_seam_links(&pair_sides(&a, &b, seam.reversed));
+            }
             _ => skipped_seams += 1,
         }
     }
@@ -438,20 +439,26 @@ fn assemble(
 }
 
 /// Mesh particles along a seam side, parameterised by rest arc length
-/// (summed segment by segment, so pieces' separate rest frames never mix).
+/// (summed segment by segment, so pieces' separate rest frames never mix),
+/// and the parameters of its notches.
 fn side_points(
     side: &[SeamSegment],
+    notches: &[SideNotch],
     edge_points: &BTreeMap<EdgeId, Vec<(f64, u32, Vec2)>>,
-) -> Option<Vec<SidePoint>> {
+) -> Option<(Vec<SidePoint>, Vec<f32>)> {
     let mut out: Vec<(u32, f32)> = Vec::new();
+    let mut marks = Vec::new();
     let mut acc = 0.0f32;
-    for seg in side {
+    for (segment, seg) in side.iter().enumerate() {
         let list = edge_points.get(&seg.edge)?;
         let (lo, hi) = (seg.u0.min(seg.u1) - 1e-6, seg.u0.max(seg.u1) + 1e-6);
-        let mut run: Vec<(u32, Vec2)> = list
+        let mut run: Vec<(u32, Vec2, bool)> = list
             .iter()
             .filter(|(u, _, _)| (lo..=hi).contains(u))
-            .map(|&(_, i, r)| (i, r))
+            .map(|&(u, i, r)| {
+                let notch = |n: &SideNotch| n.segment == segment && (n.u - u).abs() < 1e-7;
+                (i, r, notches.iter().any(notch))
+            })
             .collect();
         if seg.u0 > seg.u1 {
             run.reverse();
@@ -463,6 +470,9 @@ fn side_points(
             if k > 0 {
                 acc += (run[k].1 - run[k - 1].1).length();
             }
+            if run[k].2 {
+                marks.push(acc);
+            }
             // A corner shared by consecutive segments appears once.
             if out.last().is_some_and(|l| l.0 == run[k].0) {
                 continue;
@@ -471,14 +481,40 @@ fn side_points(
         }
     }
     let total = acc.max(1e-9);
-    Some(
-        out.into_iter()
-            .map(|(particle, s)| SidePoint {
-                particle,
-                s: s / total,
-            })
-            .collect(),
-    )
+    let points = out
+        .into_iter()
+        .map(|(particle, s)| SidePoint {
+            particle,
+            s: s / total,
+        })
+        .collect();
+    Some((points, marks.into_iter().map(|s| s / total).collect()))
+}
+
+/// Shift the parameters of side `b` so that its notches get those of their
+/// partners on side `a` and the cloth between is spread evenly. Does nothing
+/// unless both sides have equally many ([`Pattern::seam_match`]).
+fn match_notches(on_a: &[f32], b: &mut [SidePoint], on_b: &[f32], reversed: bool) {
+    if on_a.is_empty() || on_a.len() != on_b.len() {
+        return;
+    }
+    let ends = |inner: Vec<f32>| -> Vec<f32> {
+        std::iter::once(0.0)
+            .chain(inner)
+            .chain(std::iter::once(1.0))
+            .collect()
+    };
+    let from = ends(on_b.to_vec());
+    let to = ends(if reversed {
+        on_a.iter().rev().map(|s| 1.0 - s).collect()
+    } else {
+        on_a.to_vec()
+    });
+    for p in b {
+        let k = from.partition_point(|&s| s <= p.s).clamp(1, from.len() - 1);
+        let f = (p.s - from[k - 1]) / (from[k] - from[k - 1]).max(1e-9);
+        p.s = to[k - 1] + (to[k] - to[k - 1]) * f.clamp(0.0, 1.0);
+    }
 }
 
 #[cfg(test)]

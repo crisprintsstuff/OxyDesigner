@@ -30,12 +30,14 @@ pub enum ToolKind {
     Line,
     /// Drag from an edge to the dart's tip.
     Dart,
+    /// Click an edge to mark a point that must meet its partner.
+    Notch,
     /// Click one edge, then the edge to sew it to.
     Sew,
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 9] = [
+    pub const ALL: [ToolKind; 10] = [
         Self::Select,
         Self::Polygon,
         Self::Rectangle,
@@ -44,6 +46,7 @@ impl ToolKind {
         Self::Bend,
         Self::Line,
         Self::Dart,
+        Self::Notch,
         Self::Sew,
     ];
 
@@ -57,6 +60,7 @@ impl ToolKind {
             Self::Bend => theme::Icon::Bend,
             Self::Line => theme::Icon::Line,
             Self::Dart => theme::Icon::Dart,
+            Self::Notch => theme::Icon::Notch,
             Self::Sew => theme::Icon::Sew,
         }
     }
@@ -71,6 +75,7 @@ impl ToolKind {
             Self::Bend => "Bend",
             Self::Line => "Internal line",
             Self::Dart => "Dart",
+            Self::Notch => "Notch",
             Self::Sew => "Sew",
         }
     }
@@ -85,6 +90,7 @@ impl ToolKind {
             Self::Bend => egui::Key::B,
             Self::Line => egui::Key::L,
             Self::Dart => egui::Key::D,
+            Self::Notch => egui::Key::N,
             Self::Sew => egui::Key::S,
         }
     }
@@ -106,6 +112,9 @@ impl ToolKind {
             }
             Self::Dart => {
                 "Drag from an edge to the dart tip · Shift: square to the edge · type a width, or width x depth over an edge, in mm + Enter"
+            }
+            Self::Notch => {
+                "Click an edge to add a notch · Shift-click a sewn edge to mark both sides · drag to move · Del removes · type a distance (mm) from the nearer end + Enter"
             }
             Self::Sew => {
                 "Click an edge near where the seam starts, then the edge to sew it to (same end) · Shift-click adds more edges to a side · Enter ends a side · Esc cancels"
@@ -146,6 +155,12 @@ pub enum Drag {
     },
     /// Reshape an internal line.
     Line(crate::drafting::LineDrag),
+    /// Slide a notch along its edge; `grab` is from the cursor to the notch.
+    Notch {
+        edge: EdgeId,
+        index: usize,
+        grab: DVec2,
+    },
     /// A dart being pulled in from an edge at normalised arc length `u`.
     Dart {
         edge: EdgeId,
@@ -240,6 +255,8 @@ pub struct ToolState {
     pub dart_width: f64,
     /// Shift held: the dart's tip stays square to the edge.
     pub(crate) dart_square: bool,
+    /// Notch selected by the notch tool: the n-th on an edge.
+    pub(crate) notch: Option<(EdgeId, usize)>,
     /// Typed measurement (millimetres) for numeric entry.
     pub typed: String,
     pub grid_snap: bool,
@@ -268,6 +285,7 @@ impl Default for ToolState {
             line_start: None,
             dart_width: 0.02,
             dart_square: false,
+            notch: None,
             typed: String::new(),
             grid_snap: true,
             grid_mm: 10.0,
@@ -295,6 +313,7 @@ impl ToolState {
         self.polygon.clear();
         self.drag = None;
         self.line_start = None;
+        self.notch = None;
         self.typed.clear();
         self.sew = SewDraft::default();
         self.range_drag = None;
@@ -446,6 +465,7 @@ impl OxyApp {
                     || !self.tools.typed.is_empty()
                     || self.tools.sew.is_active()
                     || self.tools.line_start.is_some()
+                    || self.tools.notch.is_some()
                 {
                     self.tools.cancel();
                 } else {
@@ -543,6 +563,7 @@ impl OxyApp {
                 }
             }
             ToolKind::Dart => self.dart_tool(response, view, hover, origin, shift),
+            ToolKind::Notch => self.notch_tool(response, view, hover, [cursor, origin], shift),
             ToolKind::Sew => self.sew_tool(ui, response, view, cursor),
         }
 
@@ -612,6 +633,7 @@ impl OxyApp {
             },
             ToolKind::Line => self.line_typed(&typed, at),
             ToolKind::Dart => self.dart_typed(&typed),
+            ToolKind::Notch => self.notch_typed(&typed),
             _ => {}
         }
     }
@@ -1078,28 +1100,43 @@ impl OxyApp {
         self.draw_tool_preview(&painter, view);
     }
 
-    /// Canvas position of normalised arc length `s` along a seam side.
-    fn side_point(&self, side: &[SeamSegment], s: f64) -> Option<DVec2> {
+    /// Canvas position `at` metres along a seam side.
+    fn side_point(&self, side: &[SeamSegment], at: f64) -> Option<DVec2> {
         let p = self.doc.pattern();
-        let total = p.seam_side_length(side);
-        let mut target = s.clamp(0.0, 1.0) * total;
-        for (k, seg) in side.iter().enumerate() {
-            let len = p.edge_length(seg.edge)? * (seg.u1 - seg.u0).abs();
-            if target <= len || k + 1 == side.len() {
-                let f = if len > 0.0 {
-                    (target / len).min(1.0)
-                } else {
-                    0.0
-                };
-                let u = seg.u0 + (seg.u1 - seg.u0) * f;
-                let e = p.edge(seg.edge)?;
-                let curve = p.edge_curve(seg.edge)?;
-                let local = curve.eval(curve.t_at_length(u * curve.length()));
-                return Some(p.piece(e.piece)?.transform.apply_point(local));
+        let (edge, u) = p.point_on_side(side, at)?;
+        let t = p.piece(p.edge(edge)?.piece)?.transform;
+        Some(t.apply_point(p.point_on_edge(edge, u)?))
+    }
+
+    /// Lines between points that will meet: the ends, matched notches
+    /// (solid) and `extra` fractions of the first side.
+    fn draw_guides(
+        &self,
+        painter: &egui::Painter,
+        view: &View,
+        seam: &oxy_pattern::Seam,
+        extra: &[f64],
+        color: Color32,
+    ) {
+        for ([a, b], notch) in crate::notches::guides(self.doc.pattern(), seam, extra) {
+            let (Some(a), Some(b)) = (
+                self.side_point(&seam.side_a, a),
+                self.side_point(&seam.side_b, b),
+            ) else {
+                continue;
+            };
+            let ends = [view.to_screen(a), view.to_screen(b)];
+            if notch {
+                painter.line_segment(ends, Stroke::new(1.5, color));
+            } else {
+                painter.extend(egui::Shape::dashed_line(
+                    &ends,
+                    Stroke::new(1.0, color),
+                    6.0,
+                    4.0,
+                ));
             }
-            target -= len;
         }
-        None
     }
 
     /// Canvas polyline of one seam segment.
@@ -1141,45 +1178,20 @@ impl OxyApp {
             }
             // Matching marks: always on the selected seam, on all seams while
             // sewing, otherwise none (they would clutter drafting).
-            let ticks: &[f64] = if selected {
-                &[0.0, 0.25, 0.5, 0.75, 1.0]
-            } else if self.workspace == crate::app::Workspace::Sewing {
-                &[0.0, 0.5, 1.0]
-            } else {
-                &[]
-            };
-            for &s in ticks {
-                let sb = if seam.reversed { 1.0 - s } else { s };
-                if let (Some(a), Some(b)) = (
-                    self.side_point(&seam.side_a, s),
-                    self.side_point(&seam.side_b, sb),
-                ) {
-                    painter.extend(egui::Shape::dashed_line(
-                        &[view.to_screen(a), view.to_screen(b)],
-                        Stroke::new(1.0, color.gamma_multiply(if selected { 0.9 } else { 0.55 })),
-                        6.0,
-                        4.0,
-                    ));
-                }
+            if selected {
+                let color = color.gamma_multiply(0.9);
+                self.draw_guides(painter, view, seam, &[0.25, 0.5, 0.75], color);
+            } else if self.workspace == crate::app::Workspace::Sewing
+                || self.tools.kind == ToolKind::Notch
+            {
+                self.draw_guides(painter, view, seam, &[0.5], color.gamma_multiply(0.55));
             }
         }
         // Sew tool: the hovered edge, and the first side picked so far.
         if self.tools.sew_mode == SewMode::Partial {
             let preview = self.tools.partial_preview();
             if !preview.side_b.is_empty() {
-                for u in [0., 0.5, 1.] {
-                    if let (Some(a), Some(b)) = (
-                        self.side_point(&preview.side_a, u),
-                        self.side_point(&preview.side_b, u),
-                    ) {
-                        painter.extend(egui::Shape::dashed_line(
-                            &[view.to_screen(a), view.to_screen(b)],
-                            Stroke::new(1.5, theme::GOOD),
-                            5.,
-                            4.,
-                        ));
-                    }
-                }
+                self.draw_guides(painter, view, &preview, &[0.5], theme::GOOD);
             }
             self.tools
                 .paint_partial(painter, |s| self.segment_polyline(&s, view));
@@ -1400,6 +1412,7 @@ impl OxyApp {
             }
             (_, ToolKind::Line) => label = self.line_preview(painter, view),
             (_, ToolKind::Dart) => label = self.dart_preview(painter, view),
+            (_, ToolKind::Notch) => label = self.notch_preview(painter, view),
             (None, ToolKind::Select) => {
                 if let Some(e) = self.tools.hover_edge
                     && let Some(len) = self.doc.pattern().edge_length(e)
@@ -1459,9 +1472,10 @@ impl OxyApp {
         }
 
         if let (Some(text), Some(h)) = (label, hover) {
-            let pos = view.to_screen(h.point) + egui::vec2(14.0, 14.0);
             let galley =
                 painter.layout_no_wrap(text, egui::FontId::monospace(12.0), Color32::WHITE);
+            let last = view.rect.right_bottom() - galley.size() - egui::vec2(6.0, 6.0);
+            let pos = (view.to_screen(h.point) + egui::vec2(14.0, 14.0)).min(last);
             let r = egui::Rect::from_min_size(pos, galley.size()).expand(3.0);
             painter.rect_filled(r, 3.0, LABEL_BG);
             painter.galley(pos, galley, Color32::WHITE);

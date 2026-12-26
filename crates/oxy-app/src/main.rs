@@ -19,6 +19,7 @@ mod garment;
 mod inspector;
 mod joints;
 mod mesh_preview;
+mod notches;
 mod project_ui;
 mod sewing;
 mod theme;

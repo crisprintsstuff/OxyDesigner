@@ -131,6 +131,12 @@ another edge. Enter or a plain drag completes it. The final side issues
 one `AddSeam` command. Escape, a tool switch or a document revision change
 discards the pending ranges.
 
+**Notches** use the same boundary snapping as drawing. A click on a corner
+marks the edge whose seam passes that corner. The preview shows the point sewn
+to the cursor, and Shift adds both as one `AddNotches`. A drag issues merged
+`MoveNotch` commands and stops beside neighbouring notches. Solid guides join
+matched notches in 2D; both sides show dots in 3D.
+
 **Further tools**
 
 Select/Move (drag particles while simulating), Pin (box/brush), Tack,

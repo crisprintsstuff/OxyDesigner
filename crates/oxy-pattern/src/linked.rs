@@ -68,6 +68,7 @@ impl Pattern {
             side_a: side(&seam.side_a)?,
             side_b: side(&seam.side_b)?,
             reversed: seam.reversed,
+            ease: seam.ease,
         })
     }
 
@@ -360,9 +361,40 @@ pub fn set_seam_allowance(
     ops::set_seam_allowance(rec, &edges, width)
 }
 
-pub fn add_notch(rec: &mut Recorder<'_>, edge: EdgeId, u: f64) -> Result<(), EditError> {
+/// Add notches and their mirror images. A position named twice, such as both
+/// halves of a centre seam, gets one notch.
+pub fn add_notches(rec: &mut Recorder<'_>, notches: &[(EdgeId, f64)]) -> Result<(), EditError> {
+    let mut all: Vec<(EdgeId, f64)> = Vec::new();
+    for &(edge, u) in notches {
+        let len = rec.pattern().edge_length(edge).unwrap_or(0.0);
+        for e in [Some(edge), rec.pattern().twin_edge(edge)]
+            .into_iter()
+            .flatten()
+        {
+            let same = |o: &(EdgeId, f64)| o.0 == e && (o.1 - u).abs() * len < ops::NOTCH_GAP;
+            if !all.iter().any(same) {
+                all.push((e, u));
+            }
+        }
+    }
+    all.into_iter()
+        .try_for_each(|(e, u)| ops::add_notch(rec, e, u))
+}
+
+pub fn move_notch(
+    rec: &mut Recorder<'_>,
+    edge: EdgeId,
+    index: usize,
+    u: f64,
+) -> Result<(), EditError> {
     on_both(rec, edge, Pattern::twin_edge, |rec, e| {
-        ops::add_notch(rec, e, u)
+        ops::move_notch(rec, e, index, u)
+    })
+}
+
+pub fn delete_notch(rec: &mut Recorder<'_>, edge: EdgeId, index: usize) -> Result<(), EditError> {
+    on_both(rec, edge, Pattern::twin_edge, |rec, e| {
+        ops::delete_notch(rec, e, index)
     })
 }
 
@@ -444,7 +476,8 @@ fn add_twin(rec: &mut Recorder<'_>, seam: &Seam) -> Result<(), EditError> {
         })
     });
     if !taken {
-        ops::add_seam(rec, twin.side_a, twin.side_b, twin.reversed)?;
+        let id = ops::add_seam(rec, twin.side_a, twin.side_b, twin.reversed)?;
+        ops::set_seam_ease(rec, id, twin.ease)?;
     }
     Ok(())
 }
@@ -473,6 +506,12 @@ pub fn delete_seam(rec: &mut Recorder<'_>, seam: SeamId) -> Result<(), EditError
 
 pub fn reverse_seam(rec: &mut Recorder<'_>, seam: SeamId) -> Result<(), EditError> {
     on_both(rec, seam, Pattern::twin_seam, ops::reverse_seam)
+}
+
+pub fn set_seam_ease(rec: &mut Recorder<'_>, seam: SeamId, ease: f64) -> Result<(), EditError> {
+    on_both(rec, seam, Pattern::twin_seam, |rec, s| {
+        ops::set_seam_ease(rec, s, ease)
+    })
 }
 
 #[cfg(test)]

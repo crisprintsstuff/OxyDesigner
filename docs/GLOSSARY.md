@@ -18,7 +18,8 @@ Terms used throughout the code and docs. Code identifiers are in `monospace`.
 | Seam | `Seam` | Pairing of edge segments to be sewn together |
 | Seam segment | `SeamSegment` | Parametric sub-range `[t0, t1]` of an edge used by a seam |
 | N:M seam | — | Seam with several segments on either side |
-| Gathering | `SeamProps::gather_ratio` | Sewing a longer edge to a shorter one, producing ruffles |
+| Gathering | (unequal seam sides) | Sewing a longer edge to a shorter one, producing ruffles |
+| Ease | `Seam::ease` | How much longer one side of a seam is meant to be |
 | Seam allowance | `Edge::seam_allowance` | Extra fabric outside the sewing line (display/export only) |
 | Grading | `GradeRule`, `SizeTable` | Rules that derive other sizes from a base pattern |
 | Particle distance | `Piece::particle_distance` | Target mesh edge length; controls sim resolution |
