@@ -1,4 +1,5 @@
 use oxy_math::{Curve2, DVec2, Transform2};
+use oxy_pattern::linked;
 use oxy_pattern::ops::{self, EditError};
 use oxy_pattern::*;
 
@@ -17,7 +18,8 @@ pub trait Command {
     }
 }
 
-/// The built-in pattern edits, one per [`oxy_pattern::ops`] operation.
+/// The built-in pattern edits, one per [`oxy_pattern::ops`] operation. Shape
+/// and sewing edits also change linked mirrors ([`oxy_pattern::linked`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternCommand {
     /// Replace the embedded body or switch to the placeholder.
@@ -49,6 +51,10 @@ pub enum PatternCommand {
         transform: Transform2,
     },
     DeletePieces(Vec<PieceId>),
+    /// Copy pieces as mirrors that follow later edits, with their seams.
+    MirrorPieces(Vec<PieceId>),
+    /// Make pieces and their mirrors independent.
+    UnlinkPieces(Vec<PieceId>),
     RenamePiece(PieceId, String),
     SetTransform(PieceId, Transform2),
     /// Several pieces at once (rotate/flip a selection as one undo step).
@@ -104,6 +110,8 @@ impl Command for PatternCommand {
             | CreateRectangle { .. }
             | CreateEllipse { .. } => "Create piece",
             DeletePieces(_) => "Delete pieces",
+            MirrorPieces(_) => "Add linked mirror",
+            UnlinkPieces(_) => "Unlink mirror",
             RenamePiece(..) => "Rename piece",
             SetTransform(..) | TranslatePieces(..) => "Move pieces",
             SetTransforms(..) => "Transform pieces",
@@ -178,17 +186,19 @@ impl Command for PatternCommand {
                 transform,
             } => ops::create_ellipse(rec, name, *radii, *transform).map(drop),
             DeletePieces(ids) => ids.iter().try_for_each(|&p| ops::delete_piece(rec, p)),
+            MirrorPieces(ids) => linked::mirror_pieces(rec, ids).map(drop),
+            UnlinkPieces(ids) => linked::unlink_pieces(rec, ids),
             RenamePiece(p, name) => ops::rename_piece(rec, *p, name),
             SetTransform(p, t) => ops::set_piece_transform(rec, *p, *t),
             SetTransforms(list) => list
                 .iter()
                 .try_for_each(|(p, t)| ops::set_piece_transform(rec, *p, *t)),
             TranslatePieces(ids, d) => ops::translate_pieces(rec, ids, *d),
-            MoveVertices(ids, d) => ops::move_vertices(rec, ids, *d),
-            SetEdgeShape(e, s) => ops::set_edge_shape(rec, *e, *s),
-            SplitEdge(e, u) => ops::split_edge(rec, *e, *u).map(drop),
-            SetGrainAngle(p, a) => ops::set_grain_angle(rec, *p, *a),
-            SetParticleDistance(p, d) => ops::set_particle_distance(rec, *p, *d),
+            MoveVertices(ids, d) => linked::move_vertices(rec, ids, *d),
+            SetEdgeShape(e, s) => linked::set_edge_shape(rec, *e, *s),
+            SplitEdge(e, u) => linked::split_edge(rec, *e, *u).map(drop),
+            SetGrainAngle(p, a) => linked::set_grain_angle(rec, *p, *a),
+            SetParticleDistance(p, d) => linked::set_particle_distance(rec, *p, *d),
             SetArrangements(list) => list
                 .iter()
                 .try_for_each(|&(id, a)| ops::set_arrangement(rec, id, a)),
@@ -196,28 +206,26 @@ impl Command for PatternCommand {
             SetFabric(ps, f) => ps.iter().try_for_each(|&p| ops::set_fabric(rec, p, f)),
             SetLayer(p, l) => ops::set_layer(rec, *p, *l),
             SetFlags(p, f) => ops::set_piece_flags(rec, *p, *f),
-            SetSeamAllowance(es, w) => ops::set_seam_allowance(rec, es, *w),
-            AddNotch(e, u) => ops::add_notch(rec, *e, *u),
-            AddInternalLine(p, c, k) => ops::add_internal_line(rec, *p, *c, *k).map(drop),
-            DeleteInternalLines(ids) => ids
-                .iter()
-                .try_for_each(|&l| ops::delete_internal_line(rec, l)),
-            SetLineCurve(l, c) => ops::set_line_curve(rec, *l, *c),
-            SetLineFold(l, k, a) => ops::set_line_fold(rec, *l, *k, *a),
-            CreateDart(d) => ops::create_dart(rec, *d).map(drop),
+            SetSeamAllowance(es, w) => linked::set_seam_allowance(rec, es, *w),
+            AddNotch(e, u) => linked::add_notch(rec, *e, *u),
+            AddInternalLine(p, c, k) => linked::add_internal_line(rec, *p, *c, *k).map(drop),
+            DeleteInternalLines(ids) => linked::delete_internal_lines(rec, ids),
+            SetLineCurve(l, c) => linked::set_line_curve(rec, *l, *c),
+            SetLineFold(l, k, a) => linked::set_line_fold(rec, *l, *k, *a),
+            CreateDart(d) => linked::create_dart(rec, *d).map(drop),
             AddSeam {
                 side_a,
                 side_b,
                 reversed,
-            } => ops::add_seam(rec, side_a.clone(), side_b.clone(), *reversed).map(drop),
+            } => linked::add_seam(rec, side_a.clone(), side_b.clone(), *reversed).map(drop),
             SetSeamRange {
                 seam,
                 side_b,
                 index,
                 range,
-            } => ops::set_seam_range(rec, *seam, *side_b, *index, *range),
-            DeleteSeam(s) => ops::delete_seam(rec, *s),
-            ReverseSeam(s) => ops::reverse_seam(rec, *s),
+            } => linked::set_seam_range(rec, *seam, *side_b, *index, *range),
+            DeleteSeam(s) => linked::delete_seam(rec, *s),
+            ReverseSeam(s) => linked::reverse_seam(rec, *s),
         }
     }
 

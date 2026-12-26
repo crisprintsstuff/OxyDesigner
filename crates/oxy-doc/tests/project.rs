@@ -269,7 +269,7 @@ fn rejects_non_projects_and_newer_versions() {
     // A newer *minor* version with unknown extra fields still opens.
     let json = serde_json::to_string(sample().pattern()).unwrap();
     let minor =
-        r#"{"format":"oxydesigner-project","format_version":{"major":1,"minor":7},"future":true}"#;
+        r#"{"format":"oxydesigner-project","format_version":{"major":1,"minor":8},"future":true}"#;
     assert!(project::read_project(Cursor::new(zip_with(minor, &json))).is_ok());
 
     for invalid in [

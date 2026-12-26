@@ -42,6 +42,7 @@ fn new_piece(name: &str, transform: Transform2) -> Piece {
         flags: PieceFlags::default(),
         arrangement: Arrangement::default(),
         fabric: String::new(),
+        linked: None,
     }
 }
 
@@ -186,10 +187,11 @@ pub fn create_ellipse(
 }
 
 /// Delete a piece with its vertices, edges and internal lines. Seams that
-/// reference its edges are deleted too.
+/// reference its edges are deleted too. A linked mirror stays, unlinked.
 pub fn delete_piece(rec: &mut Recorder<'_>, piece: PieceId) -> Result<(), EditError> {
-    if rec.piece(piece).is_none() {
-        return Err(missing(piece));
+    let twin = rec.piece(piece).ok_or_else(|| missing(piece))?.linked;
+    if let Some(twin) = twin.and_then(|t| rec.piece_mut(t)) {
+        twin.linked = None;
     }
     let edges: BTreeSet<EdgeId> = rec.pattern().piece_edges(piece).into_iter().collect();
     let seams: Vec<SeamId> = rec
@@ -301,48 +303,67 @@ pub fn move_vertices(
     vertices: &[VertexId],
     delta: DVec2,
 ) -> Result<(), EditError> {
-    let moved: BTreeSet<VertexId> = vertices.iter().copied().collect();
-    let mut local_delta: BTreeMap<PieceId, DVec2> = BTreeMap::new();
-    for &v in &moved {
+    let mut moved: BTreeMap<PieceId, BTreeSet<VertexId>> = BTreeMap::new();
+    for &v in vertices {
         let piece = rec.vertex(v).ok_or_else(|| missing(v))?.piece;
-        let t = rec.piece(piece).ok_or_else(|| missing(piece))?.transform;
-        local_delta.insert(piece, t.inverse().apply_vector(delta));
+        moved.entry(piece).or_default().insert(v);
     }
-    let edges: Vec<_> = rec
+    for (piece, vertices) in moved {
+        let d = local_delta(rec, piece, delta)?;
+        move_vertices_local(rec, piece, &vertices, d);
+    }
+    Ok(())
+}
+
+/// A canvas-space offset in a piece's own frame.
+pub(crate) fn local_delta(
+    rec: &Recorder<'_>,
+    piece: PieceId,
+    delta: DVec2,
+) -> Result<DVec2, EditError> {
+    let t = rec.piece(piece).ok_or_else(|| missing(piece))?.transform;
+    Ok(t.inverse().apply_vector(delta))
+}
+
+/// Move vertices of one piece by a piece-local offset.
+pub(crate) fn move_vertices_local(
+    rec: &mut Recorder<'_>,
+    piece: PieceId,
+    moved: &BTreeSet<VertexId>,
+    d: DVec2,
+) {
+    let edges: Vec<(EdgeId, bool, bool)> = rec
         .pattern()
-        .edges()
-        .filter(|(_, e)| moved.contains(&e.a) || moved.contains(&e.b))
-        .map(|(id, _)| id)
+        .piece_edges(piece)
+        .into_iter()
+        .filter_map(|id| {
+            let e = rec.edge(id)?;
+            let (ma, mb) = (moved.contains(&e.a), moved.contains(&e.b));
+            (ma || mb).then_some((id, ma, mb))
+        })
         .collect();
-    let pins = boundary_pins(rec.pattern(), &edges);
-    for &v in &moved {
-        let vx = rec.vertex_mut(v).expect("checked above");
-        vx.pos += local_delta[&vx.piece];
+    let ids: Vec<EdgeId> = edges.iter().map(|e| e.0).collect();
+    let pins = boundary_pins(rec.pattern(), &ids);
+    for &v in moved {
+        if let Some(vx) = rec.vertex_mut(v) {
+            vx.pos += d;
+        }
     }
-    for (&piece, &d) in &local_delta {
-        for e in rec.pattern().piece_edges(piece) {
-            let edge = rec.edge(e).expect("outline edge exists");
-            let (ma, mb) = (moved.contains(&edge.a), moved.contains(&edge.b));
-            if !(ma || mb) || edge.shape == EdgeShape::Line {
-                continue;
-            }
-            let edge = rec.edge_mut(e).expect("exists");
-            match &mut edge.shape {
-                EdgeShape::Line => {}
-                EdgeShape::Quad { c } => *c += d * (f64::from(u8::from(ma) + u8::from(mb)) * 0.5),
-                EdgeShape::Cubic { c1, c2 } => {
-                    if ma {
-                        *c1 += d;
-                    }
-                    if mb {
-                        *c2 += d;
-                    }
+    for (e, ma, mb) in edges {
+        match &mut rec.edge_mut(e).expect("outline edge exists").shape {
+            EdgeShape::Line => {}
+            EdgeShape::Quad { c } => *c += d * (f64::from(u8::from(ma) + u8::from(mb)) * 0.5),
+            EdgeShape::Cubic { c1, c2 } => {
+                if ma {
+                    *c1 += d;
+                }
+                if mb {
+                    *c2 += d;
                 }
             }
         }
     }
     follow_edges(rec, pins);
-    Ok(())
 }
 
 /// Replace an edge's shape (e.g. turn a line into a curve or move handles).

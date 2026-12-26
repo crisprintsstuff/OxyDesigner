@@ -112,6 +112,11 @@ pub struct Piece {
     /// Fabric preset id (see `oxy_material::presets`). Empty uses the default fabric.
     #[serde(default)]
     pub fabric: String,
+    /// The piece that mirrors this one; each names the other. Both hold the
+    /// same piece-local shape, and edits made through [`crate::linked`] change
+    /// both. Format 1.7; written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<PieceId>,
 }
 
 /// Initial 3D placement of a piece around the avatar (`docs/SIMULATION.md` §7).
@@ -184,6 +189,21 @@ impl Arrangement {
             axis: DVec2::new(origin.x, origin.z),
             height: origin.y,
             orientation: (rotation * self.orientation).normalize(),
+            ..self
+        }
+    }
+
+    /// The placement mirrored across the body's centre plane (x = 0), for a
+    /// piece that is also mirrored on the canvas.
+    #[must_use]
+    pub fn mirrored(self) -> Self {
+        let q = self.orientation;
+        Self {
+            angle: -self.angle,
+            offset: -self.offset,
+            axis: DVec2::new(-self.axis.x, self.axis.y),
+            tilt: -self.tilt,
+            orientation: DQuat::from_xyzw(q.x, -q.y, -q.z, q.w),
             ..self
         }
     }
@@ -309,6 +329,31 @@ mod tests {
             assert!(close(
                 b.normal(),
                 (rotation * DVec3::from(a.normal())).to_array()
+            ));
+        }
+    }
+
+    #[test]
+    fn mirrored_placement_reflects_every_point_across_the_body() {
+        for wrap in [true, false] {
+            let a = Arrangement {
+                angle: 0.8,
+                height: 1.2,
+                radius: 0.1,
+                offset: 0.07,
+                axis: DVec2::new(0.3, -0.05),
+                wrap,
+                tilt: 0.6,
+                orientation: DQuat::from_axis_angle(DVec3::new(0.6, 0.8, 0.0), 0.7),
+            };
+            for q in [DVec2::ZERO, DVec2::new(0.04, 0.1), DVec2::new(-0.2, -0.03)] {
+                let [x, y, z] = a.place(q);
+                let twin = a.mirrored().place(DVec2::new(-q.x, q.y));
+                assert!(close(twin, [-x, y, z]), "{twin:?}");
+            }
+            assert!(close(
+                a.mirrored().normal(),
+                [-a.normal()[0], a.normal()[1], a.normal()[2]]
             ));
         }
     }

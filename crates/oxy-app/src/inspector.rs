@@ -307,6 +307,75 @@ impl OxyApp {
                 self.delete_selected();
             }
         });
+        self.mirror_buttons(ui);
+    }
+
+    /// Create or remove linked mirrors of the selected pieces.
+    fn mirror_buttons(&mut self, ui: &mut egui::Ui) {
+        let p = self.doc.pattern();
+        let pieces = self.doc.selection.pieces();
+        let (linked, free): (Vec<PieceId>, Vec<PieceId>) = pieces
+            .into_iter()
+            .partition(|&id| p.twin_piece(id).is_some());
+        if let ([id], []) = (&linked[..], &free[..])
+            && let Some(twin) = p.twin_piece(*id).and_then(|t| p.piece(t))
+        {
+            theme::caption(
+                ui,
+                format!(
+                    "Linked with {}. Shape, line, dart and sewing edits change both.",
+                    twin.name
+                ),
+            );
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !free.is_empty()
+                && ui
+                    .button("Add linked mirror")
+                    .on_hover_text("Copy to the other side of the body. Edits then change both.")
+                    .clicked()
+            {
+                self.mirror_selected();
+            }
+            if !linked.is_empty()
+                && ui
+                    .button("Unlink mirror")
+                    .on_hover_text("Keep both pieces, but edit them separately")
+                    .clicked()
+            {
+                self.run(PatternCommand::UnlinkPieces(linked));
+            }
+        });
+    }
+
+    /// Mirror the selected pieces that have no linked mirror yet.
+    pub(crate) fn mirror_selected(&mut self) {
+        let p = self.doc.pattern();
+        let mut pieces = self.doc.selection.pieces();
+        pieces.retain(|&id| p.twin_piece(id).is_none());
+        if pieces.is_empty() {
+            return;
+        }
+        self.run(PatternCommand::MirrorPieces(pieces.clone()));
+        let p = self.doc.pattern();
+        if pieces.iter().any(|&id| p.twin_piece(id).is_none()) {
+            return; // refused; `run` said why
+        }
+        // Seams to pieces with only one side have nothing to copy to.
+        let owner = |g: &oxy_pattern::SeamSegment| p.edge(g.edge).map(|e| e.piece);
+        let open = p
+            .seams()
+            .filter(|(_, s)| {
+                let owners: Vec<_> = s.side_a.iter().chain(&s.side_b).filter_map(owner).collect();
+                owners.iter().any(|id| pieces.contains(id))
+                    && owners.iter().any(|&id| p.twin_piece(id).is_none())
+            })
+            .count();
+        self.status = match open {
+            0 => "Linked mirror added".into(),
+            1 => "Linked mirror added · 1 seam to an unmirrored piece still needs sewing".into(),
+            n => format!("Linked mirror added · {n} seams to unmirrored pieces still need sewing"),
+        };
     }
 
     fn pattern_checks(&self, ui: &mut egui::Ui) {

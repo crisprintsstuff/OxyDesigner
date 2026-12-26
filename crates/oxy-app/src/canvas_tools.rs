@@ -416,7 +416,11 @@ impl OxyApp {
                 kind: SnapKind::Free,
             };
         }
-        snap::snap(self.doc.pattern(), world, &self.snap_settings(view), ignore)
+        // A linked mirror moves with the dragged piece, so it is no target either.
+        let p = self.doc.pattern();
+        let mut ignore = ignore.to_vec();
+        ignore.extend(ignore.clone().into_iter().filter_map(|id| p.twin_piece(id)));
+        snap::snap(p, world, &self.snap_settings(view), &ignore)
     }
 
     /// Handle canvas input for the active tool.
@@ -1001,20 +1005,29 @@ impl OxyApp {
                     side_b: side_b.clone(),
                     reversed: false,
                 };
+                let before = self.doc.pattern().seams().count();
                 match self.doc.execute(&cmd) {
                     Ok(_) => {
                         let p = self.doc.pattern();
+                        let mirrored = p.seams().count() > before + 1;
                         let la = p.seam_side_length(&side_a);
                         let lb = p.seam_side_length(&side_b);
                         self.status = format!(
-                            "Sewn {}:{}: {} to {} (difference {})",
+                            "Sewn {}:{}: {} to {} (difference {}){}",
                             side_a.len(),
                             side_b.len(),
                             fmt_mm(la),
                             fmt_mm(lb),
-                            fmt_mm((la - lb).abs())
+                            fmt_mm((la - lb).abs()),
+                            if mirrored { " · mirrored too" } else { "" }
                         );
-                        self.tools.selected_seam = self.doc.pattern().seams().last().map(|s| s.0);
+                        self.tools.selected_seam = self
+                            .doc
+                            .pattern()
+                            .seams()
+                            .filter(|(_, s)| s.side_a == side_a && s.side_b == side_b)
+                            .last()
+                            .map(|s| s.0);
                     }
                     Err(e) => self.status = format!("Could not sew: {e}"),
                 }
@@ -1060,6 +1073,7 @@ impl OxyApp {
         self.draw_seams(&painter, view);
         self.draw_annotations(&painter, view);
         self.draw_lines(&painter, view);
+        self.draw_links(&painter, view);
         self.draw_handles(&painter, view);
         self.draw_tool_preview(&painter, view);
     }
@@ -1281,6 +1295,39 @@ impl OxyApp {
                 egui::FontId::proportional(12.0),
                 theme::TEXT,
             );
+        }
+    }
+
+    /// Dashed outline around the mirrors that follow the selected pieces, and
+    /// rings around the points that follow the selected ones.
+    fn draw_links(&self, painter: &egui::Painter, view: &View) {
+        let p = self.doc.pattern();
+        let stroke = Stroke::new(1.5, theme::ACCENT);
+        let mut pieces = std::collections::BTreeSet::new();
+        for item in self.doc.selection.iter() {
+            pieces.extend(match item {
+                SelItem::Piece(id) => Some(id),
+                SelItem::Vertex(id) => p.vertex(id).map(|v| v.piece),
+                SelItem::Line(id) => p.line(id).map(|l| l.piece),
+                _ => None,
+            });
+            if let SelItem::Vertex(id) = item
+                && let Some(at) = p.twin_vertex(id).and_then(|t| p.vertex_world(t))
+            {
+                painter.circle_stroke(view.to_screen(at), 6.0, stroke);
+            }
+        }
+        for twin in pieces.iter().filter_map(|&id| p.twin_piece(id)) {
+            if pieces.contains(&twin) {
+                continue;
+            }
+            let mut pts: Vec<Pos2> = p
+                .outline_polygon(twin, view.world_len(0.5).max(1e-5))
+                .into_iter()
+                .map(|q| view.to_screen(q))
+                .collect();
+            pts.extend(pts.first().copied());
+            painter.extend(egui::Shape::dashed_line(&pts, stroke, 7.0, 5.0));
         }
     }
 

@@ -127,6 +127,17 @@ pub fn validate_structure(p: &Pattern) -> Result<(), String> {
             return Err(format!("{id}: outline is not closed"));
         }
     }
+    for (id, piece) in p.pieces() {
+        let Some(other) = piece.linked else { continue };
+        let shape = |q: &Piece| q.outline.iter().map(|o| o.reversed).collect::<Vec<_>>();
+        let matches = other != id
+            && p.piece(other)
+                .is_some_and(|q| q.linked == Some(id) && shape(q) == shape(piece))
+            && p.piece_lines(id).len() == p.piece_lines(other).len();
+        if !matches {
+            return Err(format!("{id}: does not match its linked mirror {other}"));
+        }
+    }
     for (id, v) in p.vertices() {
         if p.piece(v.piece).is_none() || !finite(v.pos) {
             return Err(format!("{id}: missing piece or non-finite position"));
