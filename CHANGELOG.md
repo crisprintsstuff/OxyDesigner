@@ -56,6 +56,10 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   with interactive 3D editing and tracking apparel and digital garment
   workflows separately.
 
+### Fixed
+- The offscreen rendering tests run one at a time. Starting several software
+  Vulkan drivers at once is the likely cause of a rare CI crash.
+
 ## [0.0.1] — 2026-12-10
 
 ### Added
