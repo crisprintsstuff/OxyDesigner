@@ -93,7 +93,9 @@ both pieces as independent and discard the link on save.
 Format 1.8 adds optional `landmarks` to `avatar`: joint positions in metres,
 in the same space as the avatar's positions. `neck` is one point; `shoulder`,
 `elbow`, `wrist`, `hip`, `knee` and `ankle` are `[left, right]` pairs.
-They are omitted for props and older files. Without them the mesh is measured
+They come from the file's skeleton,
+from measuring the mesh or from the user, and are omitted for props and older
+files. Without them the mesh is measured
 when needed, and opening a file never moves its pieces. Files with impossible landmarks are refused as
 damaged. Older readers ignore them and drop them on save. See the
 [fixture](../crates/oxy-doc/tests/golden/landmarks_v1_8.json) and

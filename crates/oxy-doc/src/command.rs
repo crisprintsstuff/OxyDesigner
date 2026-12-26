@@ -29,6 +29,9 @@ pub enum PatternCommand {
     /// body ([`crate::fitting::refit`]). Pieces stay put when either avatar is
     /// not shaped like a body.
     FitAvatar(Option<std::sync::Arc<Avatar>>),
+    /// Move the joints of an imported avatar. Pieces keep their place relative
+    /// to the body part they are on.
+    SetLandmarks(oxy_avatar::Landmarks),
     /// Replace editable solver settings.
     SetSimulation(Simulation),
     /// Replace all authored pins.
@@ -109,6 +112,7 @@ impl Command for PatternCommand {
         match self {
             SetAvatar(_) => "Replace avatar",
             FitAvatar(_) => "Dress avatar",
+            SetLandmarks(_) => "Move joint",
             SetSimulation(_) => "Simulation settings",
             SetPins(_) => "Edit pins",
             CreatePolygon { .. }
@@ -165,6 +169,18 @@ impl Command for PatternCommand {
                     }
                 }
                 Ok(())
+            }
+            SetLandmarks(l) => {
+                let Some(avatar) = rec.pattern().scene().avatar.as_deref() else {
+                    return Err(EditError::InvalidParameter(
+                        "the placeholder's joints are fixed".into(),
+                    ));
+                };
+                let avatar = Avatar {
+                    landmarks: Some(*l),
+                    ..avatar.clone()
+                };
+                FitAvatar(Some(avatar.into())).apply(rec)
             }
             SetSimulation(s) => {
                 rec.scene_mut().simulation = *s;

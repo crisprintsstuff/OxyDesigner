@@ -89,8 +89,9 @@ picking. Scene persistence can start once selection references are defined.
   Verify placement on an original body, an OxyCharacter GLB and another OBJ.
   Done: import corrections, measurements, landmarks and part anchors
   ([ADR-0012](adr/0012-body-landmarks.md)), checked on the placeholder and
-  OxyCharacter bodies as GLB and OBJ. Open: editing landmarks, an original
-  body and an OBJ from an unrelated source.
+  OxyCharacter bodies as GLB and OBJ. Landmarks can be moved, measured again
+  or placed by hand. Open: an original body and an OBJ from an unrelated
+  source.
 - [ ] **Alpha (P3.6).** Record M3 timings from a new tester, test recovery
   and document the blank-project workflow.
 
@@ -394,7 +395,8 @@ Conventions for every WP:
 ### P3.3 Avatar (4 ew)
 - [x] Static mesh import via `oxy-io` (P0.4)
 - [x] `oxy-avatar`: anchors per body part and measurements
-- [ ] `oxy-avatar`: collision settings, landmark editing
+- [x] Landmark editing in the 3D view and by number
+- [ ] `oxy-avatar`: collision settings
 - [ ] Project-original base avatars (female, male, neutral) with
       provenance; default anchors
 - **AC:** user places all T-shirt pieces with the anchor tool in < 1 minute.

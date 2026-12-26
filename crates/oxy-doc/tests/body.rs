@@ -22,8 +22,8 @@ fn starter_shirt_fits_a_real_body() {
     let mut doc = sample::t_shirt();
     doc.execute(&PatternCommand::FitAvatar(Some(Arc::new(Avatar {
         name: "body".into(),
-        positions: p.mesh.positions,
-        triangles: p.mesh.triangles,
+        positions: p.mesh.positions.into(),
+        triangles: p.mesh.triangles.into(),
         landmarks: p.landmarks,
     }))))
     .unwrap();

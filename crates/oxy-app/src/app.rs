@@ -109,6 +109,7 @@ pub struct OxyApp {
     pub(crate) tools: ToolState,
     pub(crate) mesh_preview: crate::mesh_preview::MeshPreview,
     pub(crate) garment: Garment,
+    pub(crate) joints: crate::joints::JointEditor,
     pub(crate) workspace: Workspace,
     /// Fabric highlighted in the fabric library.
     pub(crate) fabric_selected: String,
@@ -174,6 +175,7 @@ impl OxyApp {
             tools: ToolState::default(),
             mesh_preview: Default::default(),
             garment: Garment::default(),
+            joints: Default::default(),
             workspace: Workspace::Pattern,
             fabric_selected: oxy_material::DEFAULT_FABRIC.into(),
             rename: None,
@@ -285,11 +287,27 @@ impl OxyApp {
             triangles: mesh.triangle_count(),
         });
         self.garment.set_body(mesh);
+        self.joints = Default::default();
+        if !self.can_edit_joints() && self.garment.tool == Tool3d::Joints {
+            self.garment.tool = Tool3d::Grab;
+        }
         self.camera3d.frame(self.gpu.viewport.bounds());
     }
 
     fn sync_avatar(&mut self, rs: &egui_wgpu::RenderState) {
         let avatar = &self.doc.pattern().scene().avatar;
+        if let (Some(model), Some(new)) = (&mut self.model, avatar)
+            && let Some(old) = &model.avatar
+            && !std::sync::Arc::ptr_eq(old, new)
+            && old.name == new.name
+            && old.same_surface(new)
+        {
+            // Only the joints moved: keep the view, the drape and the mesh.
+            model.body = oxy_doc::fitting::body_of(Some(new));
+            model.avatar = Some(new.clone());
+            self.joints.cancel();
+            return;
+        }
         if self
             .model
             .as_ref()
@@ -302,7 +320,7 @@ impl OxyApp {
             return;
         }
         if let Some(a) = avatar {
-            match TriMesh::from_positions(a.positions.clone(), a.triangles.clone()) {
+            match TriMesh::from_positions(a.positions.to_vec(), a.triangles.to_vec()) {
                 Ok(mesh) => self.set_model(rs, a.name.clone(), &mesh),
                 Err(err) => self.status = format!("Invalid avatar: {err}"),
             }
@@ -327,8 +345,8 @@ impl OxyApp {
                 self.run(PatternCommand::FitAvatar(Some(std::sync::Arc::new(
                     oxy_pattern::Avatar {
                         name,
-                        positions: imported.mesh.positions,
-                        triangles: imported.mesh.triangles,
+                        positions: imported.mesh.positions.into(),
+                        triangles: imported.mesh.triangles.into(),
                         landmarks: imported.landmarks,
                     },
                 ))));
@@ -517,6 +535,7 @@ impl OxyApp {
         if w != Workspace::Simulate {
             self.garment.tool = Tool3d::Grab;
         }
+        self.joints.cancel();
         match w {
             Workspace::Sewing => self.tools.set_kind(ToolKind::Sew),
             _ if self.tools.kind == ToolKind::Sew => self.tools.set_kind(ToolKind::Select),
@@ -633,6 +652,19 @@ impl OxyApp {
                                     self.garment.tool = t;
                                 }
                             }
+                            let editable = self.can_edit_joints();
+                            let on = self.garment.tool == Tool3d::Joints;
+                            let chip = theme::chip(ui, "Joints", on, editable && !self.garment.running);
+                            if chip
+                                .on_hover_text(if editable {
+                                    "Move the avatar's joints"
+                                } else {
+                                    "Import an avatar to move its joints"
+                                })
+                                .clicked()
+                            {
+                                self.garment.tool = Tool3d::Joints;
+                            }
                             ui.separator();
                             let hint = match self.garment.tool {
                                 Tool3d::Grab => {
@@ -640,6 +672,7 @@ impl OxyApp {
                                 }
                                 Tool3d::Move | Tool3d::Rotate => "Drag an axis to place · Esc cancels · placement resets the edited drape and pins",
                                 Tool3d::Pin => "Click cloth in 3D to pin or unpin it",
+                                Tool3d::Joints => "Drag a joint into the middle of the limb · Esc cancels · pieces follow the body",
                             };
                             ui.add(
                                 egui::Label::new(RichText::new(hint).size(11.5).color(TEXT_DIM))
@@ -1062,7 +1095,8 @@ impl OxyApp {
             .unwrap_or_else(|err| {
                 self.status = err.to_string();
                 true
-            });
+            })
+            || self.joints_input(&response, rect);
         if self.garment.tool == Tool3d::Pin
             && response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
@@ -1149,6 +1183,7 @@ impl OxyApp {
         }
         self.garment
             .paint_handles(&painter, &self.camera3d, rect, &self.doc);
+        self.paint_joints(&painter, rect);
         let badge = match (self.camera3d.orthographic, self.garment.is_isolated()) {
             (true, true) => "Ortho · isolated",
             (true, false) => "Ortho",
@@ -1418,6 +1453,7 @@ impl OxyApp {
                             ("Del", "Delete selected pieces"),
                             (history.as_str(), "Undo / redo"),
                             ("3D click (Grab)", "Select panel · Shift/Ctrl toggles"),
+                            ("3D drag (Joints)", "Move the avatar's joints while paused"),
                             ("3D left-drag", "Orbit, or grab cloth while simulating"),
                             ("3D right/middle-drag", "Pan"),
                             ("2D right/middle-drag", "Pan"),
@@ -1484,7 +1520,13 @@ impl eframe::App for OxyApp {
         self.top_bar(ui);
         self.sync_avatar(&rs);
         self.workspace_bar(ui);
-        if self.garment.running && matches!(self.garment.tool, Tool3d::Move | Tool3d::Rotate) {
+        if self.garment.running
+            && matches!(
+                self.garment.tool,
+                Tool3d::Move | Tool3d::Rotate | Tool3d::Joints
+            )
+        {
+            self.joints.cancel();
             self.garment.tool = Tool3d::Grab;
         }
         self.tool_options(ui);
@@ -1521,6 +1563,7 @@ impl eframe::App for OxyApp {
             .show(ui, |ui| {
                 if self.layout == Layout::Two {
                     self.garment.cancel_placement();
+                    self.joints.cancel_drag();
                     self.canvas_2d(ui, &rs);
                     self.update_garment(&rs);
                 } else {

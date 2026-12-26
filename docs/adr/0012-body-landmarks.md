@@ -20,7 +20,7 @@ the garment in the same undo step (`PatternCommand::FitAvatar`). Each piece
 keeps its place relative to the body part it is nearest to. The result is
 still an ordinary `Arrangement`, so simulation and older readers need no
 special case. A mesh without recognisable landmarks is a prop: it is used as
-imported and pieces stay put.
+imported and pieces stay put until its joints are placed by hand.
 
 ## Alternatives considered
 - **Store the body part on each piece** and derive the arrangement. Pieces
@@ -30,7 +30,12 @@ imported and pieces stay put.
   bodies would stay unusable.
 
 ## Consequences
-- Editing landmarks later is a change to the avatar and can reuse `FitAvatar`.
+- Moving a joint by hand (`PatternCommand::SetLandmarks`) is a change to the
+  avatar and reuses `FitAvatar`. Pieces on parts it does not affect keep their
+  exact arrangement, and so their pins and drape. The mesh is shared between
+  versions, so an undo step stores joints only.
+- Hand-placed joints only have to pass `Landmarks::check`, so measuring must
+  cope with joints that miss the body.
 - Moving a piece to another body clears its pins, as any placement does.
 - Joint names are matched against common naming patterns. A rig that uses
   others falls back to measuring the mesh.

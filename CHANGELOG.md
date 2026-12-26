@@ -8,6 +8,11 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- *Joints* in Simulate moves the joints of an imported avatar: drag them in 3D
+  or type positions, on one side or both. Pieces on that part follow, the rest
+  keep their drape and pins, and each move is one undo step. *Find from shape*
+  measures the joints again, and *Place joints* adds them to a mesh in which
+  no body was found.
 - Garments fit imported bodies. Importing an avatar finds its joints, from
   its skeleton or its shape, and moves the pieces onto it in one undo step.
   Pins on moved pieces are cleared. *Hang from* in Simulate places a piece on
@@ -68,6 +73,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
   workflows separately.
 
 ### Changed
+- Moving joints keeps the 3D view and shares the body's mesh between undo
+  steps.
 - New logo: a split teal ring in the menu bar, the window icon and the package
   icons. The README opens with the matching banner.
 

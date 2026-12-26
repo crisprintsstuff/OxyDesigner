@@ -11,7 +11,7 @@ use oxy_pattern::{Arrangement, Avatar, Pattern, PieceId};
 pub fn body_of(avatar: Option<&Avatar>) -> Option<Body> {
     match avatar {
         Some(a) => {
-            let mesh = TriMesh::from_positions(a.positions.clone(), a.triangles.clone()).ok()?;
+            let mesh = TriMesh::from_positions(a.positions.to_vec(), a.triangles.to_vec()).ok()?;
             Body::new(&mesh, a.landmarks)
         }
         None => Body::new(
@@ -114,8 +114,15 @@ fn refit_one(a: Arrangement, size: DVec2, from: &Body, to: &Body) -> Arrangement
     let origin = DVec3::new(a.axis.x, a.height, a.axis.y);
     let down = turn * DVec3::NEG_Y;
     let part = nearest_part(origin, down, size.y, from);
-    let old = Axis::of(&from.anchor(part, size.y as f32));
-    let new = Axis::of(&to.anchor(part, size.y as f32));
+    let (old, new) = (
+        from.anchor(part, size.y as f32),
+        to.anchor(part, size.y as f32),
+    );
+    if old == new {
+        // Exactly unchanged, so the piece keeps its pins and drape.
+        return a;
+    }
+    let (old, new) = (Axis::of(&old), Axis::of(&new));
 
     let swing = DQuat::from_rotation_arc(old.down, new.down);
     let offset = origin - old.top;
@@ -232,8 +239,8 @@ mod tests {
         }
         Avatar {
             name: "other".into(),
-            positions: mesh.positions,
-            triangles: mesh.triangles,
+            positions: mesh.positions.into(),
+            triangles: mesh.triangles.into(),
             landmarks: Some(landmarks),
         }
     }
@@ -369,8 +376,8 @@ mod tests {
         let prop = primitives::uv_sphere(0.3, 16, 8);
         doc.execute(&PatternCommand::FitAvatar(Some(Arc::new(Avatar {
             name: "ball".into(),
-            positions: prop.positions,
-            triangles: prop.triangles,
+            positions: prop.positions.into(),
+            triangles: prop.triangles.into(),
             landmarks: None,
         }))))
         .unwrap();
@@ -378,6 +385,76 @@ mod tests {
             doc.undo().unwrap();
             sleeve(&doc)
         });
+    }
+
+    #[test]
+    fn moving_a_joint_moves_only_the_pieces_on_that_part() {
+        use oxy_avatar::Joint;
+        let mut doc = sample::t_shirt();
+        let body = other();
+        let l = body.landmarks.unwrap();
+        doc.execute(&PatternCommand::FitAvatar(Some(Arc::new(body))))
+            .unwrap();
+        let ids: Vec<_> = doc.pattern().pieces().map(|(id, _)| id).collect();
+        let pin = |piece| oxy_pattern::Pin {
+            piece,
+            local: DVec2::ZERO,
+            target: Vec3::Y,
+        };
+        doc.execute(&PatternCommand::SetPins(
+            ids.iter().map(|id| pin(*id)).collect(),
+        ))
+        .unwrap();
+        let moved = |doc: &Document, before: &Pattern| -> Vec<String> {
+            doc.pattern()
+                .pieces()
+                .filter(|(id, p)| before.piece(*id).unwrap().arrangement != p.arrangement)
+                .map(|(_, p)| p.name.clone())
+                .collect()
+        };
+        for (joint, both, names) in [
+            (Joint::LeftKnee, true, vec![]),
+            (Joint::LeftElbow, false, vec!["Left sleeve"]),
+            (Joint::RightElbow, true, vec!["Left sleeve", "Right sleeve"]),
+        ] {
+            let before = doc.pattern().clone();
+            let to = l.get(joint) + Vec3::new(0.0, 0.03, 0.02);
+            doc.execute(&PatternCommand::SetLandmarks(l.moved(joint, to, both)))
+                .unwrap();
+            assert_eq!(moved(&doc, &before), names, "{joint:?}");
+            // Pieces that stay put keep their pins and share the body's mesh.
+            assert_eq!(doc.pattern().scene().pins.len(), 4 - names.len());
+            let mesh = |p: &Pattern| p.scene().avatar.clone().unwrap().positions.clone();
+            assert!(Arc::ptr_eq(&mesh(doc.pattern()), &mesh(&before)));
+            doc.undo().unwrap();
+            assert_eq!(*doc.pattern(), before);
+        }
+    }
+
+    #[test]
+    fn joints_can_be_placed_on_an_unrecognised_mesh_but_not_the_placeholder() {
+        let mut doc = sample::t_shirt();
+        let l = Landmarks::placeholder();
+        assert!(doc.execute(&PatternCommand::SetLandmarks(l)).is_err());
+        let post = primitives::cuboid(Vec3::new(0.1, 0.9, 0.1));
+        let guess = Landmarks::by_proportions(&post).unwrap();
+        doc.execute(&PatternCommand::FitAvatar(Some(Arc::new(Avatar {
+            name: "post".into(),
+            positions: post.positions.into(),
+            triangles: post.triangles.into(),
+            landmarks: None,
+        }))))
+        .unwrap();
+        let avatar = |d: &Document| d.pattern().scene().avatar.clone();
+        assert!(body_of(avatar(&doc).as_deref()).is_none());
+        doc.execute(&PatternCommand::SetLandmarks(guess)).unwrap();
+        assert!(body_of(avatar(&doc).as_deref()).is_some());
+        let before = doc.pattern().clone();
+        let mut crossed = guess;
+        crossed.hip.swap(0, 1);
+        let err = doc.execute(&PatternCommand::SetLandmarks(crossed));
+        assert!(err.unwrap_err().to_string().contains("cross"));
+        assert_eq!(*doc.pattern(), before);
     }
 
     #[test]

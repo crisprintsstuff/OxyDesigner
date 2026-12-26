@@ -146,8 +146,8 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
         }
         let avatar = Some(std::sync::Arc::new(oxy_pattern::Avatar {
             name: path.display().to_string(),
-            positions: p.mesh.positions,
-            triangles: p.mesh.triangles,
+            positions: p.mesh.positions.into(),
+            triangles: p.mesh.triangles.into(),
             landmarks: p.landmarks,
         }));
         doc.execute(&if a.fit {
@@ -158,7 +158,7 @@ fn run_drape(a: &DrapeArgs) -> anyhow::Result<String> {
     }
     let avatar = match &doc.pattern().scene().avatar {
         Some(body) => {
-            oxy_mesh::TriMesh::from_positions(body.positions.clone(), body.triangles.clone())?
+            oxy_mesh::TriMesh::from_positions(body.positions.to_vec(), body.triangles.to_vec())?
         }
         None => oxy_mesh::primitives::placeholder_figure(),
     };

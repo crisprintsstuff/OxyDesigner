@@ -140,6 +140,7 @@ impl Body {
         let below_arms: Vec<_> = heights(chest_low, chest_top)
             .take_while(|y| !body.arms_joined(*y))
             .map(|y| girth(&body, y))
+            .filter(|g| g.1 > 0.0)
             .collect();
         let chest = widest(&below_arms);
         let hips = widest(&measured(&body, hip.y - 0.08 * trunk, body.waist));
@@ -298,6 +299,35 @@ mod tests {
             Some(Landmarks::placeholder()),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn any_joints_that_pass_the_check_give_finite_anchors() {
+        let mesh = primitives::placeholder_figure();
+        let mut seed = 7u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let mut tried = 0;
+        for _ in 0..200 {
+            let mut l = Landmarks::placeholder();
+            for j in crate::Joint::ALL {
+                let by = Vec3::new(noise(), noise(), noise()) * 0.8;
+                l = l.moved(j, l.get(j) + by, false);
+            }
+            if !l.is_plausible() {
+                continue;
+            }
+            tried += 1;
+            let body = Body::new(&mesh, Some(l)).unwrap();
+            for part in BodyPart::ALL {
+                let a = body.anchor(part, 0.4);
+                assert!(a.top.is_finite() && a.radius.is_finite() && a.length.is_finite());
+                assert!((a.down.length() - 1.0).abs() < 1e-3, "{part:?} {a:?} {l:?}");
+            }
+        }
+        assert!(tried > 20, "{tried}");
     }
 
     #[test]

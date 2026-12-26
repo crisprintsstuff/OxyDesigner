@@ -30,6 +30,10 @@ const SHOULDER_HEIGHT: f32 = 0.818;
 const HALF_SHOULDERS: f32 = 0.129;
 const KNEE_HEIGHT: f32 = 0.285;
 const ANKLE_HEIGHT: f32 = 0.039;
+const HIP_HEIGHT: f32 = 0.530;
+// Not in the table: the hip joints lie well inside the outline of the hips.
+const HALF_HIPS: f32 = 0.06;
+const NECK_HEIGHT: f32 = 0.85;
 
 /// Side of the body as a sign: left is +X.
 fn sign(side: usize) -> f32 {
@@ -177,29 +181,28 @@ impl Landmarks {
         out.is_plausible().then_some(out)
     }
 
-    /// The proportions of a standing body, whatever its style: shoulders over
-    /// hips over knees over ankles, left on +X.
-    pub fn is_plausible(&self) -> bool {
-        let all = [
-            self.shoulder,
-            self.elbow,
-            self.wrist,
-            self.hip,
-            self.knee,
-            self.ankle,
-        ];
-        self.neck.is_finite()
-            && all.iter().flatten().all(|p| p.is_finite())
-            && (0..2).all(|i| {
-                self.neck.y > self.hip[i].y
-                    && self.shoulder[i].y > self.hip[i].y
-                    && self.hip[i].y > self.knee[i].y
-                    && self.knee[i].y > self.ankle[i].y
-                    && self.shoulder[i].distance(self.elbow[i]) > 1e-3
-                    && self.elbow[i].distance(self.wrist[i]) > 1e-3
-            })
-            && self.shoulder[0].x > self.shoulder[1].x
-            && self.hip[0].x > self.hip[1].x
+    /// Joints of an average standing person as tall as the mesh, with the arms
+    /// hanging down: a starting point for placing them by hand on a mesh that
+    /// [`Self::measure`] does not recognise. `None` for an empty or flat mesh.
+    pub fn by_proportions(mesh: &TriMesh) -> Option<Self> {
+        let b = mesh.bounds();
+        let h = b.size().y;
+        if !(h.is_finite() && h > 1e-3) {
+            return None;
+        }
+        let c = b.center();
+        let at = |x: f32, y: f32| Vec3::new(c.x + x * h, b.min.y + y * h, c.z);
+        let pair = |x: f32, y: f32| [at(x, y), at(-x, y)];
+        let out = Self {
+            neck: at(0.0, NECK_HEIGHT),
+            shoulder: pair(HALF_SHOULDERS, SHOULDER_HEIGHT),
+            elbow: pair(HALF_SHOULDERS, SHOULDER_HEIGHT - UPPER_ARM),
+            wrist: pair(HALF_SHOULDERS, SHOULDER_HEIGHT - UPPER_ARM - FOREARM),
+            hip: pair(HALF_HIPS, HIP_HEIGHT),
+            knee: pair(HALF_HIPS, KNEE_HEIGHT),
+            ankle: pair(HALF_HIPS, ANKLE_HEIGHT),
+        };
+        out.is_plausible().then_some(out)
     }
 }
 
@@ -369,6 +372,17 @@ mod tests {
             None
         );
         assert_eq!(Landmarks::measure(&TriMesh::default()), None);
+    }
+
+    #[test]
+    fn proportions_give_a_starting_point_for_any_upright_mesh() {
+        let post = primitives::cuboid(Vec3::new(0.1, 0.9, 0.1));
+        assert_eq!(Landmarks::measure(&post), None);
+        let l = Landmarks::by_proportions(&post).unwrap();
+        assert!(l.is_plausible());
+        assert!((l.shoulder[0].y - (0.818 * 1.8 - 0.9)).abs() < 1e-4);
+        assert!(crate::Body::new(&post, Some(l)).is_some());
+        assert_eq!(Landmarks::by_proportions(&TriMesh::default()), None);
     }
 
     #[test]

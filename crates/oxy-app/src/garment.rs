@@ -40,6 +40,8 @@ pub enum Tool3d {
     Move,
     /// Rotate the visible selection about a shared pivot while paused.
     Rotate,
+    /// Move the avatar's joints while paused.
+    Joints,
 }
 
 impl Tool3d {
@@ -49,6 +51,7 @@ impl Tool3d {
             Self::Pin => "Pin",
             Self::Move => "Move",
             Self::Rotate => "Rotate",
+            Self::Joints => "Joints",
         }
     }
 }
@@ -350,7 +353,13 @@ impl Garment {
     /// Queue capture after any in-flight batch. Never associate the old
     /// world's particles with a newer pattern, avatar or set of targets.
     pub fn capture(&mut self, pattern: &Pattern) -> Option<Snapshot> {
-        if self.submitted_body != pattern.scene().avatar {
+        let current = match (&self.submitted_body, &pattern.scene().avatar) {
+            (None, None) => true,
+            // Joints are not part of the collision surface.
+            (Some(a), Some(b)) => a.same_surface(b),
+            _ => false,
+        };
+        if !current {
             return None;
         }
         // Submit same-frame edits before saving, even with the 3D view hidden.
@@ -681,7 +690,7 @@ impl Garment {
     ) -> bool {
         let primary = response.dragged_by(egui::PointerButton::Primary);
         match self.tool {
-            Tool3d::Move | Tool3d::Rotate => false,
+            Tool3d::Move | Tool3d::Rotate | Tool3d::Joints => false,
             Tool3d::Grab => {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && self.running

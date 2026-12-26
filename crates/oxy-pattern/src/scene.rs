@@ -10,12 +10,21 @@ use std::sync::Arc;
 pub struct Avatar {
     /// Display name only. Never opened as a path.
     pub name: String,
-    pub positions: Vec<Vec3>,
-    pub triangles: Vec<[u32; 3]>,
-    /// Joint positions from the file's skeleton or measured at import.
-    /// Format 1.8. Without them the mesh is measured again.
+    /// Shared, so versions that differ only in their landmarks are cheap.
+    pub positions: Arc<Vec<Vec3>>,
+    pub triangles: Arc<Vec<[u32; 3]>>,
+    /// Joint positions from the file's skeleton, measured at import or placed
+    /// by hand. Format 1.8. Without them the mesh is measured again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landmarks: Option<Landmarks>,
+}
+
+impl Avatar {
+    /// Whether two avatars have the same surface, whatever their landmarks.
+    pub fn same_surface(&self, other: &Self) -> bool {
+        (Arc::ptr_eq(&self.positions, &other.positions) || self.positions == other.positions)
+            && (Arc::ptr_eq(&self.triangles, &other.triangles) || self.triangles == other.triangles)
+    }
 }
 
 /// Attachment in piece-local rest metres with a fixed world target in metres.
@@ -79,9 +88,9 @@ impl Scene {
             return Err("invalid avatar geometry".into());
         }
         if let Some(a) = &self.avatar
-            && a.landmarks.is_some_and(|l| !l.is_plausible())
+            && let Some(Err(why)) = a.landmarks.map(|l| l.check())
         {
-            return Err("invalid avatar landmarks".into());
+            return Err(format!("invalid avatar landmarks: {why}"));
         }
         Ok(())
     }
@@ -120,8 +129,8 @@ mod tests {
         scene.pins.clear();
         scene.avatar = Some(Arc::new(Avatar {
             name: String::new(),
-            positions: vec![Vec3::NAN, Vec3::X, Vec3::Y],
-            triangles: vec![[0, 1, 2]],
+            positions: vec![Vec3::NAN, Vec3::X, Vec3::Y].into(),
+            triangles: vec![[0, 1, 2]].into(),
             landmarks: None,
         }));
         assert!(scene.validate(&p).is_err());

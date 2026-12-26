@@ -371,8 +371,8 @@ fn authored_scene_is_undoable_and_in_recovery_copies() {
     let piece = doc.pattern().pieces().next().unwrap().0;
     let body = Avatar {
         name: "Test triangle".into(),
-        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
-        triangles: vec![[0, 1, 2]],
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y].into(),
+        triangles: vec![[0, 1, 2]].into(),
         landmarks: None,
     };
     assert!(
@@ -460,8 +460,8 @@ fn fitting_cache_is_optional_and_bound_to_the_authored_scene() {
     doc.execute(&C::SetAvatar(Some(
         Avatar {
             name: "Triangle".into(),
-            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
-            triangles: vec![[0, 1, 2]],
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y].into(),
+            triangles: vec![[0, 1, 2]].into(),
             landmarks: None,
         }
         .into(),
@@ -615,8 +615,8 @@ fn landmarks_are_saved_and_avatars_from_before_1_8_open_without_them() {
     let mut doc = Document::default();
     let avatar = Avatar {
         name: "Body".into(),
-        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
-        triangles: vec![[0, 1, 2]],
+        positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y].into(),
+        triangles: vec![[0, 1, 2]].into(),
         landmarks: Some(oxy_avatar::Landmarks::placeholder()),
     };
     doc.execute(&C::SetAvatar(Some(avatar.clone().into())))
