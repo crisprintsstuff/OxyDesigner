@@ -1,6 +1,6 @@
 # OxyDesigner roadmap
 
-*Last updated 2026-12-27 · v0.0.1 pre-alpha*
+*Last updated 2026-12-27 · v0.0.2-alpha.1*
 
 Our goal is **functional feature parity with both CLO and Marvelous Designer**.
 A pattern maker should be able to produce a graded, sewable pattern. A character
@@ -31,8 +31,9 @@ sewing, body contact and vertex–face self-contact. Eight fabric presets,
 headless metrics, GLB and OBJ/MTL export and desktop packaging are in place.
 Live pattern edits transfer drape and motion to the new mesh. Explicit
 placement restarts the moved panels. Isolation affects only the 3D display.
-Exclude removes a panel from simulation. Format 1.5 saves the body, pins,
-simulation controls and an optional snapshot of the draped garment.
+Exclude removes a panel from simulation. [Version 0.0.2-alpha.1](release-notes/v0.0.2-alpha.1.md) writes project
+format 1.9. It saves the body and landmarks, pins, simulation controls, fold
+angles, linked mirrors, seam ease and an optional snapshot of the drape.
 
 All five Phase 1 workspace items are implemented. The [starter-shirt baseline](TESTING_AND_VALIDATION.md#phase-1-starter-shirt-baseline)
 covers edits, reload and offscreen timing. Selection now links the
@@ -139,7 +140,7 @@ verifying every in-scope workflow independently.
 ### Initial comparison cases
 
 These cases link public descriptions of user tasks to tests we can run on
-our own assets. Status reflects OxyDesigner v0.0.1.
+our own assets. Status reflects OxyDesigner v0.0.2-alpha.1.
 
 | Reference workflow | Status | Evidence needed |
 |---|---|---|

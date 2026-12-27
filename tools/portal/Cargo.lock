@@ -2054,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-avatar"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "oxy-math",
  "oxy-mesh",
@@ -2063,14 +2063,14 @@ dependencies = [
 
 [[package]]
 name = "oxy-collision"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "oxy-math",
 ]
 
 [[package]]
 name = "oxy-doc"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "crc32fast",
  "oxy-avatar",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-io"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "gltf",
  "oxy-avatar",
@@ -2102,14 +2102,14 @@ dependencies = [
 
 [[package]]
 name = "oxy-material"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "oxy-math"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "glam",
  "kurbo 0.11.3",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-mesh"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "oxy-math",
  "spade",
@@ -2128,7 +2128,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-pattern"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "oxy-avatar",
  "oxy-math",
@@ -2139,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-render"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "bytemuck",
  "lyon_tessellation",
@@ -2150,7 +2150,7 @@ dependencies = [
 
 [[package]]
 name = "oxy-sim"
-version = "0.0.1"
+version = "0.0.2-alpha.1"
 dependencies = [
  "oxy-collision",
  "oxy-math",
