@@ -278,7 +278,7 @@ jobs:
         if: matrix.target == 'linux-x86_64'
         with:
           repository: crisprintsstuff/OxyPortal
-          ref: 69061cd3b72928c02aa3bce24862dfcebae4fbb8
+          ref: 2a6942bd59835fba5486e6b8fd6c25f059a10101
           path: target/portal-alpha
           persist-credentials: false
       - uses: actions/setup-python@v5

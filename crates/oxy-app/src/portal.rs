@@ -17,7 +17,8 @@ mod view_pane;
 
 pub use script::Script;
 
-use app::{OxyApp, Workspace};
+pub use app::OxyApp;
+use app::Workspace;
 use eframe::egui;
 use egui_wgpu::wgpu;
 use portal_wire::{API, Request, receive, send, write_frame};
@@ -97,7 +98,10 @@ fn main() -> anyhow::Result<()> {
         println!("OxyDesigner {VERSION} portal-{API}");
         return Ok(());
     }
-    tracing_subscriber::fmt().with_writer(io::stderr).init();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(io::stderr)
+        .init();
     let mut reader = BufReader::new(io::stdin().lock());
     let mut writer = BufWriter::with_capacity(128 * 1024, io::stdout().lock());
     let Request::Start { limit, gpu, files } = receive(&mut reader)? else {
@@ -169,7 +173,10 @@ mod portal_tests {
         assert!(approve_close(&mut app, || MessageDialogResult::Yes));
         assert!(!app.doc.is_dirty());
         let saved = oxy_doc::Document::open(&path)?;
-        assert_eq!(saved.pattern().piece(id).expect("saved piece").name, "Bodice");
+        assert_eq!(
+            saved.pattern().piece(id).expect("saved piece").name,
+            "Bodice"
+        );
         Ok(())
     }
 }

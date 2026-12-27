@@ -47,8 +47,13 @@ fn main() -> Result<()> {
     let dir = root.path();
     let mut installed = Installed::read(dir)?;
     let archive = std::env::args_os().nth(1).ok_or("missing package")?;
-    let candidate = Candidate::read(dir, std::fs::File::open(archive)?, &[tool])?;
+    let candidate = Candidate::read(dir, std::fs::File::open(&archive)?, &[tool])?;
     candidate.probe()?;
+    let filename = std::path::Path::new(&archive)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("bad path")?;
+    assert_eq!(candidate.tool.asset(&candidate.package.version), filename);
     candidate.file.persist(candidate.package.path(dir)?)?;
     installed.switch(dir, Some(candidate.package))?;
 
@@ -61,15 +66,21 @@ fn main() -> Result<()> {
         .spawn()?;
     let mut input = child.stdin.take().ok_or("stdin")?;
     let mut output = BufReader::new(child.stdout.take().ok_or("stdout")?);
-    send(&mut input, &Request::Start {
-        limit: 4096,
-        gpu: false,
-        files: vec![],
-    })?;
+    send(
+        &mut input,
+        &Request::Start {
+            limit: 4096,
+            gpu: false,
+            files: vec![],
+        },
+    )?;
     let hello: (String, String) = receive(&mut output)?;
     assert_eq!(hello, (API.into(), package.version.to_string()));
     let raw = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280., 800.))),
+        screen_rect: Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1280., 800.),
+        )),
         ..Default::default()
     };
     send(&mut input, &Request::Paint(Box::new(raw), vec![]))?;

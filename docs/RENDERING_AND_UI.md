@@ -150,6 +150,12 @@ A default keymap with our own bindings, fully remappable via
 
 ## 3. Renderer (`oxy-render`)
 
+The desktop registers each resolved view directly with eframe. The
+[OxyPortal worker](OXYPORTAL.md) uses a headless device and reads the
+resolved RGBA pixels into managed egui textures for v1 transport. It caps
+each dimension at the host and device limits. Both paths share the editor's
+layout, event handling, simulation and render passes.
+
 ### 3.1 Architecture
 - `wgpu` device shared by egui and our views. Each view renders into its own
   offscreen texture, which egui displays as an image (ID buffers are

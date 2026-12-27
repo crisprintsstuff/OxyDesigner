@@ -34,7 +34,7 @@ oxy-collision = { path = "../../crates/oxy-collision" }
 png = "0.18"
 pollster = "1"
 tempfile = "3"
-portal-wire = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "69061cd3b72928c02aa3bce24862dfcebae4fbb8" }
+portal-wire = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "2a6942bd59835fba5486e6b8fd6c25f059a10101" }
 
 [profile.release]
 lto = "thin"
@@ -50,7 +50,7 @@ required-features = ["alpha-test"]
 alpha-test = []
 
 [dev-dependencies]
-portalapp = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "69061cd3b72928c02aa3bce24862dfcebae4fbb8" }
+portalapp = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "2a6942bd59835fba5486e6b8fd6c25f059a10101" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = { version = "1", features = ["serde"] }

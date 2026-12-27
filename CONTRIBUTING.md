@@ -79,7 +79,8 @@ them with `SHA256SUMS.txt`. A manual run from Actions uploads the same packages
 and checksums to the workflow run.
 
 1. Prepare a release PR with the workspace version in `Cargo.toml` and
-   `Cargo.lock`, a dated changelog entry, `docs/release-notes/vX.Y.Z.md`,
+   `Cargo.lock`, `tools/portal/Cargo.lock` (run `cargo update --workspace
+   --manifest-path tools/portal/Cargo.toml`), a dated changelog entry, `docs/release-notes/vX.Y.Z.md`,
    and the updated README and roadmap.
 2. Rehearse the packages with a manual **Release** workflow run on the release
    branch. Verify the checks and smoke-test installation or launch.
@@ -89,6 +90,11 @@ and checksums to the workflow run.
 4. Check that the published release has its notes, all five packages, and
    `SHA256SUMS.txt`. The workflow fills an empty description from the tagged
    notes and checks existing package digests before uploading missing files.
+
+For [OxyPortal](docs/OXYPORTAL.md), also check the three `.portalapp` files
+on the rehearsal and the published release, including prereleases. Confirm
+that GitHub reports each archive as uploaded with the expected size and
+SHA-256 digest. The standalone checksum list keeps its original scope.
 
 macOS Developer ID signing and notarization are optional. Set these
 repository secrets to enable them; leave them unset and the workflow ad-hoc

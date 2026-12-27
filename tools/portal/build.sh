@@ -13,9 +13,9 @@ if [[ ${GITHUB_EVENT_NAME:-} == release ]]; then
     test -f "docs/release-notes/v$version.md"
 fi
 export CARGO_TARGET_DIR="$PWD/target"
-# Seed the isolated workspace from the desktop dependency set.
-cp Cargo.lock tools/portal/Cargo.lock
-cargo metadata --manifest-path "$manifest" --format-version 1 > /dev/null
+if [[ "$target" == windows-x86_64 ]]; then
+    CARGO_TARGET_DIR=$(cygpath -w "$CARGO_TARGET_DIR")
+fi
 cargo install --locked --git "$portal" --rev "$rev" portalapp
 build() {
     cargo build --locked --manifest-path "$manifest" --release --target "$1" --bin oxydesigner-worker
