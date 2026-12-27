@@ -60,3 +60,40 @@ class Publisher(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         r.verify(worker, "1.0.0", target, manifest)
+
+    def test_rehearse_published_prerelease(self):
+        owner = dict(id=r.OWNER, login="crisprintsstuff")
+        repo = dict(id=r.TOOL["repo_id"], full_name=r.REPO, owner=owner, private=False)
+        tag = "v0.2.0-alpha.1"
+        release = dict(id=42, author=owner, draft=False, prerelease=True, tag_name=tag, assets=[])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(r, "DIST", Path(tmp)):
+            event = Path(tmp) / "event.json"
+            event.write_text(json.dumps(dict(action="published", release=release)))
+            paths = []
+            for target in r.TARGETS:
+                path = Path(tmp) / f"oxydesigner-0.2.0-alpha.1-{target}.portalapp"
+                path.write_bytes(target.encode())
+                path.with_suffix(".sha256").write_text(r.digest(path))
+                paths.append(path)
+
+            def upload(*args):
+                self.assertEqual(args, ("gh", "release", "upload", "--repo", r.REPO,
+                                        "--", tag, *paths))
+                for path in paths:
+                    release["assets"].append(dict(name=path.name, state="uploaded",
+                                                  size=path.stat().st_size, uploader=dict(id=r.BOT),
+                                                  digest="sha256:" + r.digest(path)))
+
+            responses = {"": repo, f"/commits/{tag}": {"sha": "head"},
+                         f"/releases/tags/{tag}": release}
+            with (patch.dict(r.os.environ, GITHUB_EVENT_NAME="release",
+                             GITHUB_EVENT_PATH=str(event), GITHUB_SHA="head"),
+                  patch.object(r, "api", side_effect=lambda key="": responses[key]),
+                  patch.object(r, "output", return_value="head"),
+                  patch.object(r, "run", side_effect=upload) as uploads):
+                r.publish()
+                r.publish()
+                release["assets"][0]["digest"] = "sha256:different"
+                with self.assertRaises(ValueError):
+                    r.publish()
+                uploads.assert_called_once()

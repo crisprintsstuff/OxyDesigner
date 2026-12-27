@@ -38,6 +38,7 @@ if [[ "$target" == linux-x86_64 ]]; then
         --bin oxydesigner-worker portal_tests
     test "$(git -C target/portal-alpha rev-parse HEAD)" = "$rev"
     grep -Fx 'version = "0.0.1-alpha.1"' target/portal-alpha/Cargo.toml
-    timeout 180 cargo run --locked --manifest-path "$manifest" --target "$triple" \
-        --release --features alpha-test --example alpha -- "dist/oxydesigner-$version-$target.portalapp"
+    cargo build --locked --manifest-path "$manifest" --target "$triple" \
+        --release --features alpha-test --example alpha
+    timeout 90 "target/$triple/release/examples/alpha" "dist/oxydesigner-$version-$target.portalapp"
 fi

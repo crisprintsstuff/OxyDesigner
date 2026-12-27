@@ -124,6 +124,10 @@ jobs:
             extra: ""
     env:
       RUSTFLAGS: ""
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -145,19 +149,32 @@ jobs:
           sudo apt-get install -y mesa-vulkan-drivers libxkbcommon-x11-0 xvfb
       - name: Install Rust targets
         run: rustup target add ${{ matrix.triple }} ${{ matrix.extra }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: portal-linux
+          cache-on-failure: "true"
       - name: Test publisher checks
         run: python -m unittest discover -s tools/portal
-      - name: Build and verify the worker package
+      - name: Rehearse a prerelease without publishing
         shell: bash
-        run: bash tools/portal/build.sh "${{ matrix.target }}" "${{ matrix.triple }}" "${{ matrix.extra }}"
+        run: |
+          set -euo pipefail
+          cp Cargo.toml "$RUNNER_TEMP/desktop.toml"
+          trap 'cp "$RUNNER_TEMP/desktop.toml" Cargo.toml' EXIT
+          sed -i 's/^version = ".*"/version = "0.2.0-alpha.1"/' Cargo.toml
+          bash tools/portal/build.sh linux-x86_64 x86_64-unknown-linux-gnu
+          test -s dist/oxydesigner-0.2.0-alpha.1-linux-x86_64.portalapp
+      - name: Report worker dependency changes
+        if: always()
+        run: diff -u Cargo.lock tools/portal/Cargo.lock || test "$?" = 1
       - name: Launch standalone editor
         run: |
-          cargo build --release --locked -p oxy-app
-          timeout 90 xvfb-run -a target/release/oxydesigner --frames 4 --screenshot /tmp/desktop.png
+          cargo build --release --locked -p oxy-app --target x86_64-unknown-linux-gnu
+          timeout 90 xvfb-run -a target/x86_64-unknown-linux-gnu/release/oxydesigner --frames 4 --screenshot /tmp/desktop.png
           test -s /tmp/desktop.png
       - uses: actions/upload-artifact@v4
         with:
-          name: portal-${{ matrix.target }}
+          name: rehearsal-only-${{ matrix.target }}
           if-no-files-found: error
           path: |
             dist/*.portalapp
