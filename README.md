@@ -26,7 +26,12 @@ build from source using the quick start below. The
 | macOS, Apple Silicon and Intel | Universal DMG |
 | Linux x86-64 | AppImage or portable tar.gz |
 
-Check downloads against `SHA256SUMS.txt` on the release.
+Check standalone downloads against `SHA256SUMS.txt` on the release.
+
+For [OxyPortal](docs/OXYPORTAL.md) 0.0.1-alpha.1 or later, choose the
+`oxydesigner-<version>-<target>.portalapp` for your platform. Once OxyDesigner
+is listed, refresh the catalog and install from the Library. The worker runs
+the editor in a tab with separate preferences and crash recovery.
 
 ## Quick start
 

@@ -1,6 +1,6 @@
 # OxyDesigner roadmap
 
-*Last updated 2026-12-26 · v0.0.1 pre-alpha*
+*Last updated 2026-12-27 · v0.0.1 pre-alpha*
 
 Our goal is **functional feature parity with both CLO and Marvelous Designer**.
 A pattern maker should be able to produce a graded, sewable pattern. A character
@@ -15,6 +15,10 @@ and open exchange formats. Proprietary formats and vendor-specific services
 are outside scope.
 
 ## Current status
+
+[OxyPortal integration](OXYPORTAL.md) shares the editor with a v1 worker.
+Package verification covers stable and prerelease versions. Catalog listing
+and native release rehearsals are separate distribution checks.
 
 The editor already has a resizable 3D and 2D split, camera navigation, cloth
 grabbing and pinning, static avatar import, placement on body parts and a

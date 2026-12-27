@@ -8,6 +8,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 ## [Unreleased]
 
 ### Added
+- OxyPortal v1 worker with the desktop editor, separate recovery and verified
+  Linux, Windows and universal macOS packages for stable and prerelease builds.
 - *Notch* (`N`) marks points on piece edges. Shift-click a sewn edge to mark
   both sides at once, drag a notch along its edge, or type its position.
   When both sides of a seam have equally many notches they are sewn notch to

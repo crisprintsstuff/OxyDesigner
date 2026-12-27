@@ -166,6 +166,8 @@ Conventions for every WP:
 - [x] `xtask` crate: `cargo xtask ci`
 - [ ] `cargo xtask scenes`, `cargo xtask dist`
 - [x] Release workflow and packages (ADR-0008, `tools/release/`)
+- [x] [OxyPortal v1 worker and verified release assets](OXYPORTAL.md) (ADR-0014, #41)
+- [ ] Rehearse all native packages and confirm catalog install and update.
 - [x] PR template with clean-room checkbox
 - [ ] DCO check; `CODEOWNERS`
 - **AC:** CI green on all OSes; `cargo xtask ci` reproduces CI locally.

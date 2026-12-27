@@ -36,6 +36,8 @@ pub enum PendingAction {
 /// File-related UI state, owned by [`OxyApp`].
 #[derive(Debug)]
 pub struct ProjectUi {
+    pub embedded: bool,
+    pub recovery: Option<PathBuf>,
     pub pending: Option<PendingAction>,
     /// A recovery file from a previous session, offered at startup.
     pub recovery_offer: Option<PathBuf>,
@@ -45,9 +47,12 @@ pub struct ProjectUi {
 }
 
 impl ProjectUi {
-    pub fn new() -> Self {
-        let recovery_offer = recovery_path().filter(|p| p.exists());
+    pub fn new(embedded: bool) -> Self {
+        let recovery = recovery_path(embedded);
+        let recovery_offer = recovery.clone().filter(|p| p.exists());
         Self {
+            embedded,
+            recovery,
             pending: None,
             recovery_offer,
             allow_close: false,
@@ -58,8 +63,13 @@ impl ProjectUi {
 }
 
 /// Where autosave writes: `<local data dir>/OxyDesigner/recovery/autosave.oxy`.
-pub fn recovery_path() -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", "OxyDesigner")?;
+pub fn recovery_path(embedded: bool) -> Option<PathBuf> {
+    let name = if embedded {
+        "OxyDesigner-Portal"
+    } else {
+        "OxyDesigner"
+    };
+    let dirs = directories::ProjectDirs::from("", "", name)?;
     Some(
         dirs.data_local_dir()
             .join("recovery")
@@ -67,8 +77,10 @@ pub fn recovery_path() -> Option<PathBuf> {
     )
 }
 
-fn remove_recovery() {
-    if let Some(p) = recovery_path() {
+pub(crate) fn remove_recovery(files: &ProjectUi) {
+    if files.recovery_offer.is_none()
+        && let Some(p) = &files.recovery
+    {
         let _ = std::fs::remove_file(p);
     }
 }
@@ -109,7 +121,7 @@ impl OxyApp {
             }
             PendingAction::Quit => {
                 self.files.allow_close = true;
-                remove_recovery();
+                remove_recovery(&self.files);
                 self.egui_ctx
                     .send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -166,7 +178,7 @@ impl OxyApp {
         let snapshot = self.garment.capture(self.doc.pattern());
         match self.doc.save_fitting(path, snapshot.as_ref()) {
             Ok(()) => {
-                remove_recovery();
+                remove_recovery(&self.files);
                 let detail = if snapshot.is_some() {
                     "with fitting"
                 } else {
@@ -208,12 +220,15 @@ impl OxyApp {
         }
 
         // Closing the window with unsaved changes asks first.
-        if ctx.input(|i| i.viewport().close_requested()) && !self.files.allow_close {
+        if !self.files.embedded
+            && ctx.input(|i| i.viewport().close_requested())
+            && !self.files.allow_close
+        {
             if self.doc.is_dirty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.files.pending = Some(PendingAction::Quit);
             } else {
-                remove_recovery();
+                remove_recovery(&self.files);
             }
         }
 
@@ -227,17 +242,24 @@ impl OxyApp {
             self.files.last_title = title;
         }
 
-        if self.files.last_autosave.elapsed() >= AUTOSAVE_INTERVAL {
-            self.files.last_autosave = Instant::now();
-            self.autosave();
-        }
-
+        self.background();
         self.unsaved_changes_dialog(ctx);
         self.recovery_dialog(ctx);
     }
 
+    pub(crate) fn background(&mut self) {
+        if self.files.recovery_offer.is_none()
+            && self.files.last_autosave.elapsed() >= AUTOSAVE_INTERVAL
+        {
+            self.files.last_autosave = Instant::now();
+            self.autosave();
+        }
+    }
+
     fn autosave(&mut self) {
-        let Some(path) = recovery_path() else { return };
+        let Some(path) = self.files.recovery.clone() else {
+            return;
+        };
         if !self.doc.is_dirty() {
             let _ = std::fs::remove_file(&path);
             return;
@@ -357,7 +379,8 @@ mod tests {
 
     #[test]
     fn recovery_path_is_in_a_recovery_dir() {
-        if let Some(p) = recovery_path() {
+        if let Some(p) = recovery_path(false) {
+            assert_ne!(Some(&p), recovery_path(true).as_ref());
             assert!(p.ends_with("recovery/autosave.oxy"), "{}", p.display());
         }
     }

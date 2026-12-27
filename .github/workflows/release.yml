@@ -244,3 +244,83 @@ jobs:
           if [[ -z "${body//[[:space:]]/}" ]]; then
             gh release edit --notes-file "docs/release-notes/$RELEASE_TAG.md" -- "$RELEASE_TAG"
           fi
+
+  portal:
+    name: Portal (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' || (github.event.release.draft == false && github.event.release.author.id == 3594146 && !contains(github.event.release.tag_name, '+'))
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+            triple: x86_64-unknown-linux-gnu
+            extra: ""
+          - os: windows-latest
+            target: windows-x86_64
+            triple: x86_64-pc-windows-msvc
+            extra: ""
+          - os: macos-15
+            target: macos-universal
+            triple: aarch64-apple-darwin
+            extra: x86_64-apple-darwin
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.target == 'linux-x86_64'
+        with:
+          repository: crisprintsstuff/OxyPortal
+          ref: 2a6942bd59835fba5486e6b8fd6c25f059a10101
+          path: target/portal-alpha
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Linux software rendering
+        if: matrix.target == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libxkbcommon-x11-0 xvfb
+      - name: Install Rust targets
+        run: rustup target add ${{ matrix.triple }} ${{ matrix.extra }}
+      - name: Test publisher checks
+        run: python -m unittest discover -s tools/portal
+      - name: Build and verify the worker package
+        shell: bash
+        run: bash tools/portal/build.sh "${{ matrix.target }}" "${{ matrix.triple }}" "${{ matrix.extra }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.portalapp
+            dist/*.sha256
+
+  publish-portal:
+    name: Attach verified Portal packages
+    needs: [portal, checksums]
+    if: github.event_name == 'release' && github.repository_id == '1451806140' && github.event.release.author.id == 3594146 && github.event.release.draft == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: portal-*
+          merge-multiple: true
+          path: dist
+      - name: Verify identity, attach missing assets and check GitHub digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/portal/release.py publish
