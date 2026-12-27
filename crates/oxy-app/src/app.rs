@@ -18,7 +18,7 @@ use crate::canvas_tools::{SewMode, ToolKind, ToolState, View};
 use crate::garment::{Garment, Tool3d};
 use crate::project_ui::{NEW, OPEN, PendingAction, ProjectUi, SAVE, SAVE_AS};
 use crate::theme::{self, ACCENT, BAR, TEXT, TEXT_DIM, TOOL_BAR};
-use crate::view_pane::ViewPane;
+use crate::view_pane::{RenderState, ViewPane};
 
 const UNDO: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -146,9 +146,17 @@ impl OxyApp {
             .wgpu_render_state
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("the wgpu renderer is not available"))?;
+        Self::from_renderer(&cc.egui_ctx, &RenderState::from(rs.clone()), initial_path)
+    }
+
+    pub(crate) fn from_renderer(
+        ctx: &egui::Context,
+        rs: &RenderState,
+        initial_path: Option<PathBuf>,
+    ) -> anyhow::Result<Self> {
         let info = rs.adapter.get_info();
         tracing::info!(adapter = %info.name, backend = ?info.backend, "GPU initialised");
-        theme::install(&cc.egui_ctx);
+        theme::install(ctx);
 
         let mut viewport = Viewport3d::new(&rs.device);
         viewport.clear_color = theme::render_rgba(theme::VIEWPORT_BG_SRGB, 1.0);
@@ -159,8 +167,8 @@ impl OxyApp {
 
         let mut app = Self {
             layout: Layout::Split,
-            egui_ctx: cc.egui_ctx.clone(),
-            files: ProjectUi::new(),
+            egui_ctx: ctx.clone(),
+            files: ProjectUi::new(rs.native.is_none()),
             gpu: Gpu {
                 viewport,
                 canvas,
@@ -273,7 +281,7 @@ impl OxyApp {
         });
     }
 
-    fn set_model(&mut self, rs: &egui_wgpu::RenderState, name: String, mesh: &TriMesh) {
+    fn set_model(&mut self, rs: &RenderState, name: String, mesh: &TriMesh) {
         if let Some(old) = self.model.take() {
             self.gpu.viewport.remove_mesh(old.handle);
         }
@@ -294,7 +302,7 @@ impl OxyApp {
         self.camera3d.frame(self.gpu.viewport.bounds());
     }
 
-    fn sync_avatar(&mut self, rs: &egui_wgpu::RenderState) {
+    fn sync_avatar(&mut self, rs: &RenderState) {
         let avatar = &self.doc.pattern().scene().avatar;
         if let (Some(model), Some(new)) = (&mut self.model, avatar)
             && let Some(old) = &model.avatar
@@ -817,7 +825,7 @@ impl OxyApp {
                 self.status = "Placeholder avatar restored".into();
             }
             ui.separator();
-            if ui.button("Quit").clicked() {
+            if !self.files.embedded && ui.button("Quit").clicked() {
                 ui.close();
                 self.request(PendingAction::Quit);
             }
@@ -1082,7 +1090,7 @@ impl OxyApp {
 
     // ------------------------------------------------------------------ views
 
-    fn update_garment(&mut self, rs: &egui_wgpu::RenderState) {
+    fn update_garment(&mut self, rs: &RenderState) {
         if let Some(model) = &self.model {
             let mut color = AVATAR_COLOR;
             color[3] = self.garment.avatar_alpha;
@@ -1103,7 +1111,7 @@ impl OxyApp {
             .highlight(&mut self.gpu.viewport, &self.doc.selection);
     }
 
-    fn viewport_3d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+    fn viewport_3d(&mut self, ui: &mut egui::Ui, rs: &RenderState) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let ppp = ui.ctx().pixels_per_point();
@@ -1190,7 +1198,7 @@ impl OxyApp {
             &self.camera3d,
         );
         rs.queue.submit([encoder.finish()]);
-        self.gpu.pane3d.paint(ui, rect);
+        self.gpu.pane3d.paint(ui, rect, rs);
         let painter = ui.painter().with_clip_rect(rect);
         theme::paint_vignette(&painter, rect);
         self.garment.overlay(&painter, &self.camera3d, rect);
@@ -1225,7 +1233,7 @@ impl OxyApp {
         paint_view_border(&painter, rect);
     }
 
-    fn canvas_2d(&mut self, ui: &mut egui::Ui, rs: &egui_wgpu::RenderState) {
+    fn canvas_2d(&mut self, ui: &mut egui::Ui, rs: &RenderState) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let ppp = ui.ctx().pixels_per_point();
@@ -1282,7 +1290,7 @@ impl OxyApp {
             &self.camera2d,
         );
         rs.queue.submit([encoder.finish()]);
-        self.gpu.pane2d.paint(ui, rect);
+        self.gpu.pane2d.paint(ui, rect, rs);
         // Overlays use the camera as rendered this frame.
         let view = View {
             rect,
@@ -1500,7 +1508,12 @@ impl eframe::App for OxyApp {
         let Some(rs) = frame.wgpu_render_state().cloned() else {
             return;
         };
+        self.draw(ui, &RenderState::from(rs));
+    }
+}
 
+impl OxyApp {
+    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, rs: &RenderState) {
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -1545,7 +1558,7 @@ impl eframe::App for OxyApp {
             }
         }
         self.top_bar(ui);
-        self.sync_avatar(&rs);
+        self.sync_avatar(rs);
         self.workspace_bar(ui);
         if self.garment.running
             && matches!(
@@ -1576,7 +1589,7 @@ impl eframe::App for OxyApp {
                         .fill(theme::CANVAS)
                         .inner_margin(Margin::symmetric(3, 6)),
                 )
-                .show(ui, |ui| self.canvas_2d(ui, &rs));
+                .show(ui, |ui| self.canvas_2d(ui, rs));
         } else if self.layout == Layout::Three {
             // Document changes still invalidate the drape with the canvas hidden.
             self.sync_canvas();
@@ -1591,10 +1604,10 @@ impl eframe::App for OxyApp {
                 if self.layout == Layout::Two {
                     self.garment.cancel_placement();
                     self.joints.cancel_drag();
-                    self.canvas_2d(ui, &rs);
-                    self.update_garment(&rs);
+                    self.canvas_2d(ui, rs);
+                    self.update_garment(rs);
                 } else {
-                    self.viewport_3d(ui, &rs);
+                    self.viewport_3d(ui, rs);
                 }
             });
 
@@ -1606,7 +1619,7 @@ impl eframe::App for OxyApp {
                 .resizable(false)
                 .open(&mut self.show_about)
                 .show(&ctx, |ui| {
-                    ui.label(format!("OxyDesigner {}", env!("CARGO_PKG_VERSION")));
+                    ui.label(format!("OxyDesigner {}", crate::VERSION));
                     ui.label("Open, clean-room 3D garment design in Rust.");
                     ui.label("Part of the Oxy family with OxyCharacter and OxyBrush.");
                     ui.label("Licensed under MIT OR Apache-2.0.");

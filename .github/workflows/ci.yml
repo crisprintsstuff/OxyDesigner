@@ -107,3 +107,58 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --workspace --no-deps
+
+  portal:
+    name: Portal (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+            triple: x86_64-unknown-linux-gnu
+            extra: ""
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.target == 'linux-x86_64'
+        with:
+          repository: crisprintsstuff/OxyPortal
+          ref: 69061cd3b72928c02aa3bce24862dfcebae4fbb8
+          path: target/portal-alpha
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Linux software rendering
+        if: matrix.target == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libxkbcommon-x11-0 xvfb
+      - name: Install Rust targets
+        run: rustup target add ${{ matrix.triple }} ${{ matrix.extra }}
+      - name: Test publisher checks
+        run: python -m unittest discover -s tools/portal
+      - name: Build and verify the worker package
+        shell: bash
+        run: bash tools/portal/build.sh "${{ matrix.target }}" "${{ matrix.triple }}" "${{ matrix.extra }}"
+      - name: Launch standalone editor
+        run: |
+          cargo build --release --locked -p oxy-app
+          timeout 90 xvfb-run -a target/release/oxydesigner --frames 4 --screenshot /tmp/desktop.png
+          test -s /tmp/desktop.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.portalapp
+            dist/*.sha256

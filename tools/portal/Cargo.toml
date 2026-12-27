@@ -1,0 +1,58 @@
+# Keep the network dependency out of standalone and offline workspace builds.
+[workspace]
+resolver = "3"
+
+[package]
+name = "oxydesigner-worker"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "oxydesigner-worker"
+path = "../../crates/oxy-app/src/portal.rs"
+
+[dependencies]
+oxy-math = { path = "../../crates/oxy-math" }
+oxy-avatar = { path = "../../crates/oxy-avatar" }
+oxy-mesh = { path = "../../crates/oxy-mesh" }
+oxy-io = { path = "../../crates/oxy-io" }
+oxy-render = { path = "../../crates/oxy-render" }
+eframe = { version = "=0.37.0", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+egui-wgpu = "=0.37.0"
+rfd = "0.18"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+oxy-pattern = { path = "../../crates/oxy-pattern" }
+oxy-doc = { path = "../../crates/oxy-doc" }
+directories = "6"
+oxy-material = { path = "../../crates/oxy-material" }
+oxy-sim = { path = "../../crates/oxy-sim" }
+oxy-collision = { path = "../../crates/oxy-collision" }
+png = "0.18"
+pollster = "1"
+tempfile = "3"
+portal-wire = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "69061cd3b72928c02aa3bce24862dfcebae4fbb8" }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+# Only CI's compatibility harness reads the alpha host checkout.
+[[example]]
+name = "alpha"
+path = "alpha.rs"
+required-features = ["alpha-test"]
+
+[features]
+alpha-test = []
+
+[dev-dependencies]
+portalapp = { git = "https://github.com/crisprintsstuff/OxyPortal", rev = "69061cd3b72928c02aa3bce24862dfcebae4fbb8" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
