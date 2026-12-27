@@ -167,7 +167,9 @@ Conventions for every WP:
 - [ ] `cargo xtask scenes`, `cargo xtask dist`
 - [x] Release workflow and packages (ADR-0008, `tools/release/`)
 - [x] [OxyPortal v1 worker and verified release assets](OXYPORTAL.md) (ADR-0014, #41)
-- [ ] Rehearse all native packages and confirm catalog install and update.
+- [x] Prepare v0.0.2-alpha.1 [release notes](release-notes/v0.0.2-alpha.1.md)
+      and align the desktop and worker versions.
+- [ ] Confirm catalog install and update after publication on all three platforms.
 - [x] PR template with clean-room checkbox
 - [ ] DCO check; `CODEOWNERS`
 - **AC:** CI green on all OSes; `cargo xtask ci` reproduces CI locally.

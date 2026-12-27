@@ -15,10 +15,11 @@ glTF or OBJ.
 
 ## Download
 
-OxyDesigner is in pre-alpha. Get packages from
-[GitHub Releases](https://github.com/crisprintsstuff/OxyDesigner/releases) or
-build from source using the quick start below. The
-[v0.0.1 release notes](docs/release-notes/v0.0.1.md) cover the first release.
+OxyDesigner v0.0.2-alpha.1 is a prerelease. See the
+[release notes](docs/release-notes/v0.0.2-alpha.1.md) for changes, OxyPortal
+packages and project compatibility. Choose the matching prerelease under
+[GitHub Releases](https://github.com/crisprintsstuff/OxyDesigner/releases)
+or build from source using the quick start below.
 
 | Platform | Package |
 | --- | --- |
@@ -228,8 +229,8 @@ open it when the editor starts.
 ## Roadmap
 
 The [roadmap](docs/ROADMAP.md) and [implementation plan](docs/IMPLEMENTATION_PLAN.md)
-track the alpha workflow and planned features, including notch matching, avatar
-anchors, layering, grading, pattern export, and animation.
+track the alpha workflow and planned features, including cutting and joining
+pieces, layering, grading, pattern export and animation.
 
 ## For developers
 

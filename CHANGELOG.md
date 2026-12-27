@@ -7,6 +7,8 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 
 ## [Unreleased]
 
+## [0.0.2-alpha.1] — 2026-12-27
+
 ### Added
 - OxyPortal v1 worker with the desktop editor, separate recovery and verified
   Linux, Windows and universal macOS packages for stable and prerelease builds.
@@ -82,8 +84,6 @@ break things). Release steps: [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-releas
 - Reorganized the roadmap and implementation plan into six phases, starting
   with interactive 3D editing and tracking apparel and digital garment
   workflows separately.
-
-### Changed
 - Moving joints keeps the 3D view and shares the body's mesh between undo
   steps.
 - New logo: a split teal ring in the menu bar, the window icon and the package
